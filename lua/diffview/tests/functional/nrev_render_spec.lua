@@ -145,12 +145,12 @@ describe("nrev comments in a review", function()
 
   helpers.nrev_it("replies show in the band after the text, with equal filler", function()
     nrev(repo, "reply", tostring(id), "--text", "Done: Allow once keeps the session scope.")
-    nrev(repo, "reply", tostring(id), "--author", "user", "--text", "ok")
+    nrev(repo, "reply", tostring(id), "--author", "user", "--text", "ok\nand keep the name")
     local l = layout()
     local before = #virt_lines(l.b.id, "nrev")
     require("nrev").refresh(vim.api.nvim_win_get_buf(l.b.id))
     wait_for(function()
-      return #virt_lines(l.b.id, "nrev") == before + 2 and #virt_lines(l.a.id, "nrev_filler") == before + 2
+      return #virt_lines(l.b.id, "nrev") == before + 3 and #virt_lines(l.a.id, "nrev_filler") == before + 3
     end)
     local lines = virt_lines(l.b.id, "nrev")
     local function text(line)
@@ -158,8 +158,9 @@ describe("nrev comments in a review", function()
         return chunk[1]
       end, line))
     end
-    assert.truthy(text(lines[#lines - 1]):find("↳ agent · Done: Allow once", 1, true))
-    assert.truthy(text(lines[#lines]):find("↳ you · ok", 1, true))
+    assert.truthy(text(lines[#lines - 2]):find("↳ agent · Done: Allow once", 1, true))
+    assert.truthy(text(lines[#lines - 1]):find("↳ you · ok", 1, true))
+    assert.truthy(text(lines[#lines]):find("▌   and keep the name", 1, true))
     eq(text_width(l.b.id), width(lines[#lines]))
     eq(height(l.a.id), height(l.b.id))
   end)

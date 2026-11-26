@@ -274,18 +274,29 @@ func (s *Store) Reply(id int64, author, text string) (int64, error) {
 	}
 	defer tx.Rollback()
 	ts := s.ts()
-	q := "UPDATE comments SET updated_at = ? WHERE id = ?"
-	if author == "user" {
-		q = "UPDATE comments SET status = 'open', updated_at = ? WHERE id = ?"
+	var status string
+	var resolution *string
+	var resolvedAt string
+	err = tx.QueryRow("SELECT status, resolution, updated_at FROM comments WHERE id = ?", id).Scan(&status, &resolution, &resolvedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
 	}
-	res, err := tx.Exec(q, ts, id)
 	if err != nil {
 		return 0, err
 	}
-	if err := oneRow(res); err != nil {
+	if author == "user" && status == "resolved" {
+		if resolution != nil {
+			if _, err := tx.Exec("INSERT INTO replies (comment_id, author, text, created_at) VALUES (?, 'agent', ?, ?)", id, *resolution, resolvedAt); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := tx.Exec("UPDATE comments SET status = 'open', resolution = NULL, updated_at = ? WHERE id = ?", ts, id); err != nil {
+			return 0, err
+		}
+	} else if _, err := tx.Exec("UPDATE comments SET updated_at = ? WHERE id = ?", ts, id); err != nil {
 		return 0, err
 	}
-	res, err = tx.Exec("INSERT INTO replies (comment_id, author, text, created_at) VALUES (?, ?, ?, ?)", id, author, text, ts)
+	res, err := tx.Exec("INSERT INTO replies (comment_id, author, text, created_at) VALUES (?, ?, ?, ?)", id, author, text, ts)
 	if err != nil {
 		return 0, err
 	}

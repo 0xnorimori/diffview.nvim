@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -260,11 +261,12 @@ func TestReplyThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs, _ := s.List(ListFilter{Status: "open"})
-	if len(cs) != 1 || cs[0].UpdatedAt != "2026-08-03T11:00:00Z" {
-		t.Fatalf("a user reply reopens the comment: %+v", cs)
+	if len(cs) != 1 || cs[0].UpdatedAt != "2026-08-03T11:00:00Z" || cs[0].Resolution != nil {
+		t.Fatalf("a user reply reopens the comment and moves its resolution into the thread: %+v", cs)
 	}
 	got := cs[0].Replies
-	if len(got) != 2 || got[0].Author != "agent" || got[0].Text != "because" || got[1].Author != "user" || got[1].Text != "not done" {
+	want := []Reply{{1, "agent", "because", "2026-08-03T10:00:00Z"}, {2, "agent", "done", "2026-08-03T10:00:00Z"}, {3, "user", "not done", "2026-08-03T11:00:00Z"}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("replies: %+v", got)
 	}
 	if _, err := s.Reply(id, "bot", "x"); err == nil {

@@ -265,11 +265,14 @@ function M.comment_lines(c, drifted, width, opts)
   end
   for _, reply in ipairs(type(c.replies) == "table" and c.replies or {}) do
     local who = ("↳ %s · "):format(AUTHORS[reply.author] or reply.author)
-    local first = math.max(inner - vim.fn.strdisplaywidth(who), 1)
-    local lines = wrap(reply.text, first)
-    local rest = vim.list_slice(lines, 2)
-    if #rest > 0 then
-      rest = wrap(table.concat(rest, " "), math.max(inner - 2, 1))
+    local paras = vim.split(reply.text or "", "\n", { plain = true })
+    local lines = wrap(paras[1], math.max(inner - vim.fn.strdisplaywidth(who), 1))
+    local rest = {}
+    if #lines > 1 then
+      rest = wrap(table.concat(vim.list_slice(lines, 2), " "), math.max(inner - 2, 1))
+    end
+    for i = 2, #paras do
+      vim.list_extend(rest, wrap(paras[i], math.max(inner - 2, 1)))
     end
     table.insert(virt, band({ { who, "NrevReplyAuthor" }, { lines[1], "NrevBody" } }))
     for _, line in ipairs(rest) do

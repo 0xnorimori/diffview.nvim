@@ -28,6 +28,11 @@ func Markdown(w io.Writer, cs []store.Comment) error {
 		if _, err := fmt.Fprintf(w, "%d. **[%s]** `%s` — %s\n", i+1, strings.ToUpper(c.Type), loc, c.Text); err != nil {
 			return err
 		}
+		for _, r := range c.Replies {
+			if _, err := fmt.Fprintf(w, "   ↳ %s: %s\n", r.Author, r.Text); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

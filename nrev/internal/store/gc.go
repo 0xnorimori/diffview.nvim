@@ -19,6 +19,9 @@ type PruneResult struct {
 func (s *Store) Prune(resolvedTTL, reviewedTTL time.Duration) (PruneResult, error) {
 	var r PruneResult
 	cutC := s.now().UTC().Add(-resolvedTTL).Format(time.RFC3339)
+	if _, err := s.db.Exec("DELETE FROM replies WHERE comment_id IN (SELECT id FROM comments WHERE status = 'resolved' AND updated_at < ?)", cutC); err != nil {
+		return r, err
+	}
 	res, err := s.db.Exec("DELETE FROM comments WHERE status = 'resolved' AND updated_at < ?", cutC)
 	if err != nil {
 		return r, err

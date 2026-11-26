@@ -18,7 +18,7 @@ import (
 
 var Now = time.Now
 
-const usage = "usage: nrev add|list|resolve|reopen|delete|reviewed|prune"
+const usage = "usage: nrev add|list|reply|resolve|reopen|delete|reviewed|prune"
 
 func Run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -31,6 +31,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		err = runAdd(rest, stdout)
 	case "list":
 		err = runList(rest, stdout)
+	case "reply":
+		err = runReply(rest, stdout)
 	case "resolve":
 		err = runStatus(rest, "resolve")
 	case "reopen":
@@ -209,6 +211,36 @@ func runStatus(args []string, verb string) error {
 	}
 	_ = s.AutoGC()
 	return nil
+}
+
+func runReply(args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return fmt.Errorf("reply requires an id")
+	}
+	id, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil {
+		return fmt.Errorf("invalid id %q", args[0])
+	}
+	fs := flag.NewFlagSet("reply", flag.ContinueOnError)
+	db := fs.String("db", "", "")
+	text := fs.String("text", "", "")
+	author := fs.String("author", "agent", "")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*text) == "" {
+		return fmt.Errorf("reply requires --text")
+	}
+	s, err := open(*db)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	rid, err := s.Reply(id, *author, *text)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(map[string]int64{"id": rid})
 }
 
 func runReviewed(args []string, stdout io.Writer) error {

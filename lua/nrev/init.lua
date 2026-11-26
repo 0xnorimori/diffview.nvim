@@ -5,7 +5,8 @@ local icons = { issue = "●", suggestion = "◆", question = "?", note = "·", 
 local RULE = "▌"
 local RULE_DRIFT = "╏"
 local RULE_RESOLVED = "▏"
-local KEYS = ",rx resolve · ,rd delete"
+local KEYS = ",rr reply · ,rx resolve · ,rd delete"
+local AUTHORS = { agent = "agent", user = "you" }
 local DEFAULT_WIDTH = 80
 local MAX_INDENT = 16
 
@@ -24,6 +25,7 @@ function M.define_highlights()
     NrevRule = { fg = warn, bg = bg },
     NrevTitle = { fg = warn, bg = bg, bold = true },
     NrevBody = { fg = fg, bg = bg },
+    NrevReplyAuthor = { fg = fg, bg = bg, bold = true },
     NrevResolution = { fg = muted, bg = bg, italic = true },
     NrevKeys = { fg = muted, bg = bg },
     NrevDrift = { fg = warn, bg = bg, bold = true },
@@ -260,6 +262,19 @@ function M.comment_lines(c, drifted, width, opts)
   local virt = { band(head) }
   for _, line in ipairs(wrap(c.text, inner)) do
     table.insert(virt, band({ { line, "NrevBody" } }))
+  end
+  for _, reply in ipairs(type(c.replies) == "table" and c.replies or {}) do
+    local who = ("↳ %s · "):format(AUTHORS[reply.author] or reply.author)
+    local first = math.max(inner - vim.fn.strdisplaywidth(who), 1)
+    local lines = wrap(reply.text, first)
+    local rest = vim.list_slice(lines, 2)
+    if #rest > 0 then
+      rest = wrap(table.concat(rest, " "), math.max(inner - 2, 1))
+    end
+    table.insert(virt, band({ { who, "NrevReplyAuthor" }, { lines[1], "NrevBody" } }))
+    for _, line in ipairs(rest) do
+      table.insert(virt, band({ { "  " .. line, "NrevBody" } }))
+    end
   end
   if c.resolution and c.resolution ~= vim.NIL then
     for i, line in ipairs(wrap(c.resolution, math.max(inner - 2, 1))) do
@@ -524,6 +539,29 @@ function M.toggle_resolve()
   end)
 end
 
+function M.reply()
+  local r = comment_at_cursor()
+  if not r then
+    return
+  end
+  local bufnr = vim.api.nvim_get_current_buf()
+  local info = buf_info(bufnr)
+  local cwd = info and info.cwd or vim.uv.cwd()
+  vim.ui.input({ prompt = "Reply: " }, function(text)
+    if not text or vim.trim(text) == "" then
+      return
+    end
+    M.run({ "reply", tostring(r.id), "--author", "user", "--text", text }, cwd, function(out)
+      if out.code ~= 0 then
+        vim.notify("nrev reply failed: " .. (out.stderr or ""), vim.log.levels.ERROR)
+        return
+      end
+      comments_changed()
+      M.refresh(bufnr)
+    end)
+  end)
+end
+
 function M.delete()
   local r = comment_at_cursor()
   if not r then
@@ -661,6 +699,7 @@ function M.setup(opts)
   vim.keymap.set("n", "]a", M.next, { desc = "Next review comment" })
   vim.keymap.set("n", "[a", M.prev, { desc = "Prev review comment" })
   vim.keymap.set("n", "<leader>rl", M.pick, { desc = "Review: list comments" })
+  vim.keymap.set("n", "<leader>rr", M.reply, { desc = "Review: reply to comment" })
   vim.keymap.set("n", "<leader>rx", M.toggle_resolve, { desc = "Review: resolve/reopen" })
   vim.keymap.set("n", "<leader>rd", M.delete, { desc = "Review: delete comment" })
   vim.keymap.set("n", "<leader>re", M.export, { desc = "Review: export to clipboard" })

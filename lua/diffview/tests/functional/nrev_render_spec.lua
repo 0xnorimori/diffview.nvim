@@ -143,6 +143,27 @@ describe("nrev comments in a review", function()
     eq(height(l.a.id), height(l.b.id))
   end)
 
+  helpers.nrev_it("replies show in the band after the text, with equal filler", function()
+    nrev(repo, "reply", tostring(id), "--text", "Done: Allow once keeps the session scope.")
+    nrev(repo, "reply", tostring(id), "--author", "user", "--text", "ok")
+    local l = layout()
+    local before = #virt_lines(l.b.id, "nrev")
+    require("nrev").refresh(vim.api.nvim_win_get_buf(l.b.id))
+    wait_for(function()
+      return #virt_lines(l.b.id, "nrev") == before + 2 and #virt_lines(l.a.id, "nrev_filler") == before + 2
+    end)
+    local lines = virt_lines(l.b.id, "nrev")
+    local function text(line)
+      return table.concat(vim.tbl_map(function(chunk)
+        return chunk[1]
+      end, line))
+    end
+    assert.truthy(text(lines[#lines - 1]):find("↳ agent · Done: Allow once", 1, true))
+    assert.truthy(text(lines[#lines]):find("↳ you · ok", 1, true))
+    eq(text_width(l.b.id), width(lines[#lines]))
+    eq(height(l.a.id), height(l.b.id))
+  end)
+
   helpers.nrev_it("comments still render in the inline layout", function()
     clubmate.set_layout("inline", tab)
     local view = require("diffview.lib").tabpage_to_view(tab)

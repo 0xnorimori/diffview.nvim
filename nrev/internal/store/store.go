@@ -10,9 +10,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 var ErrNotFound = errors.New("comment not found")
+
+var ReplyAuthors = map[string]bool{"user": true, "agent": true}
 
 var CommentTypes = map[string]bool{
 	"issue":      true,
@@ -39,8 +41,16 @@ type Comment struct {
 	Text       string  `json:"text"`
 	Status     string  `json:"status"`
 	Resolution *string `json:"resolution"`
+	Replies    []Reply `json:"replies,omitempty"`
 	CreatedAt  string  `json:"created_at"`
 	UpdatedAt  string  `json:"updated_at"`
+}
+
+type Reply struct {
+	ID        int64  `json:"id"`
+	Author    string `json:"author"`
+	Text      string `json:"text"`
+	CreatedAt string `json:"created_at"`
 }
 
 type AddParams struct {
@@ -121,7 +131,8 @@ func (s *Store) migrate() error {
 	if v >= schemaVersion {
 		return nil
 	}
-	if _, err := conn.ExecContext(ctx, `
+	if v < 2 {
+		if _, err := conn.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS comments (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   file        TEXT NOT NULL,
@@ -149,6 +160,20 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 PRAGMA user_version = 2;
+`); err != nil {
+			return err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `
+CREATE TABLE IF NOT EXISTS replies (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  comment_id  INTEGER NOT NULL,
+  author      TEXT NOT NULL CHECK (author IN ('user','agent')),
+  text        TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS replies_comment ON replies (comment_id, id);
+PRAGMA user_version = 3;
 `); err != nil {
 		return err
 	}
@@ -206,7 +231,69 @@ func (s *Store) List(f ListFilter) ([]Comment, error) {
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.attachReplies(out)
+}
+
+func (s *Store) attachReplies(cs []Comment) error {
+	if len(cs) == 0 {
+		return nil
+	}
+	at := make(map[int64]int, len(cs))
+	for i, c := range cs {
+		at[c.ID] = i
+	}
+	rows, err := s.db.Query("SELECT id, comment_id, author, text, created_at FROM replies ORDER BY comment_id, id")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r Reply
+		var cid int64
+		if err := rows.Scan(&r.ID, &cid, &r.Author, &r.Text, &r.CreatedAt); err != nil {
+			return err
+		}
+		if i, ok := at[cid]; ok {
+			cs[i].Replies = append(cs[i].Replies, r)
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Store) Reply(id int64, author, text string) (int64, error) {
+	if !ReplyAuthors[author] {
+		return 0, fmt.Errorf("invalid author %q", author)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	ts := s.ts()
+	q := "UPDATE comments SET updated_at = ? WHERE id = ?"
+	if author == "user" {
+		q = "UPDATE comments SET status = 'open', updated_at = ? WHERE id = ?"
+	}
+	res, err := tx.Exec(q, ts, id)
+	if err != nil {
+		return 0, err
+	}
+	if err := oneRow(res); err != nil {
+		return 0, err
+	}
+	res, err = tx.Exec("INSERT INTO replies (comment_id, author, text, created_at) VALUES (?, ?, ?, ?)", id, author, text, ts)
+	if err != nil {
+		return 0, err
+	}
+	rid, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return rid, tx.Commit()
 }
 
 func (s *Store) Resolve(id int64, note string) error {
@@ -222,11 +309,22 @@ func (s *Store) Reopen(id int64) error {
 }
 
 func (s *Store) Delete(id int64) error {
-	res, err := s.db.Exec("DELETE FROM comments WHERE id = ?", id)
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	return oneRow(res)
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM replies WHERE comment_id = ?", id); err != nil {
+		return err
+	}
+	res, err := tx.Exec("DELETE FROM comments WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if err := oneRow(res); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) updateStatus(id int64, status string, note *string) error {

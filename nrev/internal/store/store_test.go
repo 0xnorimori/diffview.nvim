@@ -241,7 +241,70 @@ PRAGMA user_version = 1;
 		t.Fatalf("comments after migration: %+v", cs)
 	}
 	var v int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != schemaVersion {
 		t.Fatalf("user_version: %v %d", err, v)
+	}
+}
+
+func TestReplyThread(t *testing.T) {
+	s, clock := testStore(t)
+	id, _ := s.Add(AddParams{File: "a.go", LineStart: 1, Rev: "WORKING", LineText: "l", Type: "note", Text: "why?"})
+	if _, err := s.Reply(id, "agent", "because"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Resolve(id, "done"); err != nil {
+		t.Fatal(err)
+	}
+	*clock = clock.Add(time.Hour)
+	if _, err := s.Reply(id, "user", "not done"); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := s.List(ListFilter{Status: "open"})
+	if len(cs) != 1 || cs[0].UpdatedAt != "2026-08-03T11:00:00Z" {
+		t.Fatalf("a user reply reopens the comment: %+v", cs)
+	}
+	got := cs[0].Replies
+	if len(got) != 2 || got[0].Author != "agent" || got[0].Text != "because" || got[1].Author != "user" || got[1].Text != "not done" {
+		t.Fatalf("replies: %+v", got)
+	}
+	if _, err := s.Reply(id, "bot", "x"); err == nil {
+		t.Fatal("want error for invalid author")
+	}
+	if _, err := s.Reply(99, "agent", "x"); err != ErrNotFound {
+		t.Fatalf("reply to a missing comment: %v", err)
+	}
+	if err := s.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM replies").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("replies left after delete: %v %d", err, n)
+	}
+}
+
+func TestMigrateV2KeepsReviewed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReviewed("a.go", "x", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("DROP TABLE replies; PRAGMA user_version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if got, err := s.ListReviewed(); err != nil || len(got) != 1 {
+		t.Fatalf("reviewed after v3 migration: %v %v", err, got)
+	}
+	id, _ := s.Add(AddParams{File: "a.go", LineStart: 1, Rev: "WORKING", LineText: "l", Type: "note", Text: "t"})
+	if _, err := s.Reply(id, "agent", "ok"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -63,8 +63,14 @@ func TestMarkdown(t *testing.T) {
 		"--rev", "WORKING", "--line-text", "x", "--type", "issue", "--text", "err")
 	run("add", "--db", db, "--file", "b.go", "--line-start", "10", "--side", "old",
 		"--rev", "abc123", "--line-text", "y", "--type", "note", "--text", "old side")
+	if out, errOut, code := run("reply", "1", "--db", db, "--text", "wrapped it"); code != 0 || out != "{\"id\":1}\n" {
+		t.Fatalf("reply: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if _, errOut, code := run("reply", "1", "--db", db); code == 0 || !strings.Contains(errOut, "--text") {
+		t.Fatalf("reply without text: code=%d err=%q", code, errOut)
+	}
 	out, _, code := run("list", "--db", db, "--md", "--status", "all")
-	want := "1. **[ISSUE]** `a.go:41-44` — err\n2. **[NOTE]** `~b.go:10` — old side\n"
+	want := "1. **[ISSUE]** `a.go:41-44` — err\n   ↳ agent: wrapped it\n2. **[NOTE]** `~b.go:10` — old side\n"
 	if code != 0 || out != want {
 		t.Fatalf("md golden mismatch:\n got: %q\nwant: %q", out, want)
 	}

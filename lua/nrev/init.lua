@@ -2,17 +2,49 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("nrev")
 local icons = { issue = "●", suggestion = "◆", question = "?", note = "·", praise = "+" }
-local hls = {
-  issue = "DiagnosticError",
-  suggestion = "DiagnosticInfo",
-  question = "DiagnosticWarn",
-  note = "DiagnosticHint",
-  praise = "DiagnosticOk",
-}
-local tones = { issue = "DiagnosticWarn" }
-local RULE = "▎ "
+local RULE = "▌"
+local RULE_DRIFT = "╏"
+local RULE_RESOLVED = "▏"
 local KEYS = ",rx resolve · ,rd delete"
 local DEFAULT_WIDTH = 80
+local MAX_INDENT = 16
+
+local function resolved_hl(name)
+  return vim.api.nvim_get_hl(0, { name = name, link = false })
+end
+
+function M.define_highlights()
+  local band = resolved_hl("DiagnosticVirtualTextWarn")
+  local bg = band.bg or resolved_hl("CursorLine").bg
+  local warn = resolved_hl("DiagnosticWarn").fg or band.fg
+  local fg = resolved_hl("Normal").fg
+  local muted = resolved_hl("Comment").fg
+  local groups = {
+    NrevBand = { bg = bg },
+    NrevRule = { fg = warn, bg = bg },
+    NrevTitle = { fg = warn, bg = bg, bold = true },
+    NrevBody = { fg = fg, bg = bg },
+    NrevResolution = { fg = muted, bg = bg, italic = true },
+    NrevKeys = { fg = muted, bg = bg },
+    NrevDrift = { fg = warn, bg = bg, bold = true },
+    NrevResolved = { fg = muted, italic = true },
+    NrevSign = { fg = warn },
+    NrevSignResolved = { fg = muted },
+    NrevNr = { fg = warn, bold = true },
+  }
+  for name, spec in pairs(groups) do
+    spec.default = true
+    vim.api.nvim_set_hl(0, name, spec)
+  end
+end
+
+function M.indent_width(line, tabstop)
+  local col = 0
+  for ch in (line:match("^[ \t]*") or ""):gmatch(".") do
+    col = ch == "\t" and col + tabstop - col % tabstop or col + 1
+  end
+  return col
+end
 
 local config = { bin = nil }
 local warned = false
@@ -176,29 +208,129 @@ local function wrap(text, width)
   return out
 end
 
-function M.comment_lines(c, drifted, width)
-  local tone = tones[c.type] or "Comment"
-  local rule = { RULE, tone }
+local function cut(text, width)
+  if vim.fn.strdisplaywidth(text) <= width then
+    return text
+  end
+  local n = vim.fn.strchars(text)
+  while n > 0 and vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, n)) > width - 1 do
+    n = n - 1
+  end
+  return vim.fn.strcharpart(text, 0, n) .. "…"
+end
+
+local function chunks_width(chunks)
+  local n = 0
+  for _, chunk in ipairs(chunks) do
+    n = n + vim.fn.strdisplaywidth(chunk[1])
+  end
+  return n
+end
+
+function M.comment_lines(c, drifted, width, opts)
+  opts = opts or {}
+  local indent = math.max(math.min(opts.indent or 0, MAX_INDENT, width - 12), 0)
+  local pad = { string.rep(" ", indent) }
   if c.status == "resolved" then
-    return { { { RULE, "Comment" }, { ("✓ %s · resolved"):format(c.type), "Comment" } } }
+    local summary = ("%s ✓ %s · resolved · %s"):format(RULE_RESOLVED, c.type, (c.text or ""):match("[^\n]*"))
+    return { { pad, { cut(summary, math.max(width - indent, 1)), "NrevResolved" } } }
   end
-  local inner = math.max(width - vim.fn.strdisplaywidth(RULE), 1)
-  local title = ("%s %s%s"):format(icons[c.type] or "●", c.type, drifted and " ⚠" or "")
-  local head = { rule, { title, tones[c.type] or "Normal" } }
-  local gap = inner - vim.fn.strdisplaywidth(title) - vim.fn.strdisplaywidth(KEYS)
-  if gap >= 2 then
-    vim.list_extend(head, { { string.rep(" ", gap), "Normal" }, { KEYS, "Comment" } })
+  local rule = { drifted and RULE_DRIFT or RULE, "NrevRule" }
+  local inner = math.max(width - indent - 3, 1)
+  local function band(chunks)
+    local line = { pad, rule, { " ", "NrevBand" } }
+    vim.list_extend(line, chunks)
+    local rest = width - chunks_width(line)
+    if rest > 0 then
+      table.insert(line, { string.rep(" ", rest), "NrevBand" })
+    end
+    return line
   end
-  local virt = { head }
+  local title = ("%s %s"):format(icons[c.type] or "●", c.type)
+  local head = { { title, "NrevTitle" } }
+  if drifted then
+    table.insert(head, { "  ⚠ code changed", "NrevDrift" })
+  end
+  if opts.keys then
+    local gap = width - indent - 2 - chunks_width(head) - vim.fn.strdisplaywidth(KEYS) - 1
+    if gap >= 2 then
+      vim.list_extend(head, { { string.rep(" ", gap), "NrevBand" }, { KEYS, "NrevKeys" } })
+    end
+  end
+  local virt = { band(head) }
   for _, line in ipairs(wrap(c.text, inner)) do
-    table.insert(virt, { rule, { line, "Normal" } })
+    table.insert(virt, band({ { line, "NrevBody" } }))
   end
   if c.resolution and c.resolution ~= vim.NIL then
-    for _, line in ipairs(wrap("↳ " .. c.resolution, inner)) do
-      table.insert(virt, { rule, { line, "Comment" } })
+    for i, line in ipairs(wrap(c.resolution, math.max(inner - 2, 1))) do
+      table.insert(virt, band({ { (i == 1 and "↳ " or "  ") .. line, "NrevResolution" } }))
     end
   end
   return virt
+end
+
+local active = {}
+
+local function cursor_row(bufnr)
+  local win = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_get_buf(win) ~= bufnr then
+    return nil
+  end
+  return vim.api.nvim_win_get_cursor(win)[1]
+end
+
+local function live_row(bufnr, r)
+  if r.mark then
+    local pos = vim.api.nvim_buf_get_extmark_by_id(bufnr, ns, r.mark, {})
+    if pos and pos[1] then
+      return pos[1] + 1
+    end
+  end
+  return r.row
+end
+
+local function row_at(bufnr, rows, line)
+  if not line then
+    return nil
+  end
+  for _, r in ipairs(rows) do
+    local row = live_row(bufnr, r)
+    if row <= line and line <= row + (r.row_end - r.row) then
+      return r
+    end
+  end
+end
+
+local function place(bufnr, r, width, keys)
+  local open = r.comment.status ~= "resolved"
+  local sign = not open and "✓" or (r.drifted and "⚠" or "✎")
+  local virt = M.comment_lines(r.comment, r.drifted, width, { indent = r.indent, keys = keys })
+  return vim.api.nvim_buf_set_extmark(bufnr, ns, live_row(bufnr, r) - 1, 0, {
+    id = r.mark,
+    sign_text = sign,
+    sign_hl_group = open and "NrevSign" or "NrevSignResolved",
+    number_hl_group = open and "NrevNr" or nil,
+    virt_lines = virt,
+  }), #virt
+end
+
+function M.update_keys(bufnr)
+  local rows = vim.b[bufnr].nrev_comments and rendered[bufnr] and active[bufnr]
+  if not rows then
+    return
+  end
+  local hit = row_at(bufnr, rows.list, cursor_row(bufnr))
+  local id = hit and hit.id
+  if id == rows.id then
+    return
+  end
+  local width = pane_width(bufnr)
+  for _, r in ipairs(rows.list) do
+    if r.id == rows.id or r.id == id then
+      place(bufnr, r, width, r.id == id)
+    end
+  end
+  rows.id = id
 end
 
 local function render(bufnr, comments)
@@ -206,27 +338,36 @@ local function render(bufnr, comments)
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
   local count = vim.api.nvim_buf_line_count(bufnr)
   local width = pane_width(bufnr)
+  local tabstop = vim.bo[bufnr].tabstop
   local rows = {}
+  local list = {}
   local placed = {}
   for _, c in ipairs(comments) do
-    local row = math.min(c.line_start, count) - 1
-    local line = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
-    local drifted = c.status == "open" and line ~= c.line_text
-    local virt = M.comment_lines(c, drifted, width)
-    local mark = vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, {
-      sign_text = c.status == "resolved" and "✓" or "✎",
-      sign_hl_group = c.status == "resolved" and "Comment" or (tones[c.type] or hls[c.type] or "DiagnosticInfo"),
-      virt_lines = virt,
-    })
-    table.insert(placed, { row = row + 1, lines = #virt })
-    table.insert(rows, {
-      row = row + 1,
+    local row = math.min(c.line_start, count)
+    local line = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1] or ""
+    local indent = M.indent_width(line, tabstop)
+    table.insert(list, {
+      row = row,
       row_end = math.min(c.line_end, count),
       id = c.id,
-      status = c.status,
-      mark = mark,
+      comment = c,
+      drifted = c.status == "open" and line ~= c.line_text,
+      indent = indent,
     })
   end
+  local hit = row_at(bufnr, list, cursor_row(bufnr))
+  for _, r in ipairs(list) do
+    local lines
+    r.mark, lines = place(bufnr, r, width, hit == r)
+    table.insert(placed, {
+      row = r.row,
+      lines = lines,
+      indent = math.min(r.indent, MAX_INDENT),
+      resolved = r.comment.status == "resolved",
+    })
+    table.insert(rows, { row = r.row, row_end = r.row_end, id = r.id, status = r.comment.status, mark = r.mark })
+  end
+  active[bufnr] = { list = list, id = hit and hit.id }
   vim.b[bufnr].nrev_comments = rows
   require("nrev.diffview").fill(bufnr, placed)
 end
@@ -308,16 +449,6 @@ function M.add()
       M.refresh(bufnr)
     end)
   end)
-end
-
-local function live_row(bufnr, r)
-  if r.mark then
-    local pos = vim.api.nvim_buf_get_extmark_by_id(bufnr, ns, r.mark, {})
-    if pos and pos[1] then
-      return pos[1] + 1
-    end
-  end
-  return r.row
 end
 
 local function jump(dir)
@@ -457,7 +588,18 @@ end
 function M.setup(opts)
   config = vim.tbl_extend("force", config, opts or {})
   M.enabled = true
+  M.define_highlights()
   local group = vim.api.nvim_create_augroup("nrev", { clear = true })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = group,
+    callback = M.define_highlights,
+  })
+  vim.api.nvim_create_autocmd({ "CursorMoved", "BufEnter" }, {
+    group = group,
+    callback = function(ev)
+      M.update_keys(ev.buf)
+    end,
+  })
   vim.api.nvim_create_autocmd("BufReadPost", {
     group = group,
     callback = function(ev)
@@ -501,6 +643,7 @@ function M.setup(opts)
     group = group,
     callback = function(ev)
       rendered[ev.buf] = nil
+      active[ev.buf] = nil
     end,
   })
   vim.api.nvim_create_user_command("NrevRefresh", function()

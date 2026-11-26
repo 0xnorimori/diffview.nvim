@@ -1874,6 +1874,17 @@ refreshes, so a reviewed file turns `●` at once. The worktree watch is
 recursive on macOS and Windows; on Linux libuv watches the top folder only
 and the view refreshes on focus, write and index changes as before.
 
+An open nrev comment is a band of virtual lines under its line, from the
+line's indent (at most 16 cells) to the pane edge: a `▌` rule, the type in
+bold, the wrapped text and `↳` the resolution. `,rx resolve · ,rd delete`
+shows only on the comment under the cursor. A comment whose line changed gets
+`╏` and `⚠ code changed`; a resolved one is one faint line. The other pane of
+a diff gets as many band lines. Colours come from the groups `NrevBand`,
+`NrevRule`, `NrevTitle`, `NrevBody`, `NrevResolution`, `NrevKeys`,
+`NrevDrift`, `NrevResolved`, `NrevSign`, `NrevSignResolved` and `NrevNr`
+(the line number); a colour scheme that leaves them out gets them from
+`DiagnosticVirtualTextWarn`, `DiagnosticWarn`, `Normal` and `Comment`.
+
 Review tabs opened by the host use a review profile: 'showtabline' is 0 while
 one is current, the diff windows show absolute numbers with only the cursor
 line number accented, and each winbar reads label, tag, path, where only the

@@ -77,13 +77,30 @@ describe("nrev comments in a review", function()
     clubmate.close(tab)
   end)
 
-  helpers.nrev_it("comment wraps at pane width", function()
+  helpers.nrev_it("comment is a band that wraps and fills the pane width", function()
     local win = layout().b.id
     local lines = virt_lines(win, "nrev")
     assert.is_true(#lines >= 3)
     for _, line in ipairs(lines) do
-      assert.is_true(width(line) <= text_width(win), vim.inspect(line))
+      eq(text_width(win), width(line))
+      eq("NrevBand", line[#line][2])
     end
+  end)
+
+  helpers.nrev_it("keys hint shows only on the comment under the cursor", function()
+    local win = layout().b.id
+    local function hint()
+      return vim.iter(virt_lines(win, "nrev")[1]):any(function(chunk)
+        return chunk[1]:find(",rx", 1, true) ~= nil
+      end)
+    end
+    vim.api.nvim_set_current_win(win)
+    vim.api.nvim_win_set_cursor(win, { 2, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+    assert.is_true(hint())
+    vim.api.nvim_win_set_cursor(win, { 1, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+    assert.is_false(hint())
   end)
 
   helpers.nrev_it("other side gets equal filler", function()
@@ -93,7 +110,7 @@ describe("nrev comments in a review", function()
     end)
     eq(height(l.a.id), height(l.b.id))
     for _, line in ipairs(virt_lines(l.a.id, "nrev_filler")) do
-      assert.is_truthy(line[1][1]:find("╱", 1, true))
+      eq("NrevBand", line[#line][2])
     end
   end)
 

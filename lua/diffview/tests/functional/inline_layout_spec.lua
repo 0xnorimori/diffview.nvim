@@ -151,9 +151,9 @@ describe("diffview inline layout", function()
       return #lines() == 5
     end)
     local got = lines()
-    eq({ 0, false, "▎ keep the package" }, got[2])
+    eq({ 0, false, "▌ keep the package" }, got[2])
     eq({ 1, true, "−2 func A() {}" }, got[3])
-    eq({ 1, true, "▎ gone for good" }, got[5])
+    eq({ 1, true, "▌ gone for good" }, got[5])
 
     local id = vim.json.decode(helpers.nrev(repo, "list", "--json", "--status", "all"))[1].id
     helpers.nrev(repo, "resolve", tostring(id))

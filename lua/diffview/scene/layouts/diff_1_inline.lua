@@ -137,14 +137,15 @@ local function removed_lines(old, start, count, gutter, width, tabstop, notes)
   return out
 end
 
-local function comment_notes(comments, old, width)
+local function comment_notes(comments, old, width, tabstop)
   local notes = {}
   for _, c in ipairs(comments or {}) do
     local row = math.min(c.line_start, #old)
     if row >= 1 then
       notes[row] = notes[row] or {}
       local drifted = c.status == "open" and old[row] ~= c.line_text
-      vim.list_extend(notes[row], nrev.comment_lines(c, drifted, width))
+      local indent = nrev.indent_width(old[row], tabstop)
+      vim.list_extend(notes[row], nrev.comment_lines(c, drifted, width, { indent = indent }))
     end
   end
   return notes
@@ -178,7 +179,7 @@ Diff1Inline.render = async.void(function(self)
   local gutter = info and info.textoff or 0
   local width = api.nvim_win_get_width(win.id) - gutter
   local hunks = vim.diff(join(old), join(new), { result_type = "indices" }) or {}
-  local notes = comment_notes(self.old_comments, old, width)
+  local notes = comment_notes(self.old_comments, old, width, vim.bo[buf].tabstop)
 
   local topfill = 0
   for _, h in ipairs(hunks) do

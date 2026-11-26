@@ -5,7 +5,6 @@ local utils = require("diffview.utils")
 local M = {}
 
 local filler_ns = vim.api.nvim_create_namespace("nrev_filler")
-local FILLER = "╱"
 local fillers = {}
 
 local function current_view()
@@ -239,9 +238,11 @@ function M.fill(bufnr, placed)
     local hunks = vim.diff(text(bufnr), text(obuf), { result_type = "indices" }) or {}
     local info = vim.fn.getwininfo(other.id)[1]
     local width = math.max(vim.api.nvim_win_get_width(other.id) - (info and info.textoff or 0), 1)
-    local line = { { string.rep(FILLER, width), "DiffviewDiffDelete" } }
     for _, p in ipairs(placed) do
       local row = math.min(math.max(M.map_line(hunks, p.row), 1), count)
+      local indent = math.max(math.min(p.indent or 0, width - 12), 0)
+      local line = p.resolved and { { "" } }
+        or { { string.rep(" ", indent) }, { string.rep(" ", width - indent), "NrevBand" } }
       local virt = {}
       for _ = 1, p.lines do
         table.insert(virt, line)

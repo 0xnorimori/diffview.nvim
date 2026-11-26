@@ -101,6 +101,25 @@ describe("nrev comments in a review", function()
     vim.api.nvim_win_set_cursor(win, { 1, 0 })
     vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
     assert.is_false(hint())
+    vim.api.nvim_win_set_cursor(win, { 2, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+    vim.api.nvim_set_current_win(layout().a.id)
+    assert.is_false(hint())
+  end)
+
+  helpers.nrev_it("an edit to the commented line shows as drift on the next cursor move", function()
+    local win = layout().b.id
+    local buf = vim.api.nvim_win_get_buf(win)
+    vim.api.nvim_set_current_win(win)
+    vim.api.nvim_win_set_cursor(win, { 1, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+    vim.api.nvim_buf_set_text(buf, 1, 22, 1, 23, { "2" })
+    vim.api.nvim_win_set_cursor(win, { 2, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+    local head = virt_lines(win, "nrev")[1]
+    assert.is_true(vim.iter(head):any(function(chunk)
+      return chunk[1]:find("code changed", 1, true) ~= nil
+    end))
   end)
 
   helpers.nrev_it("other side gets equal filler", function()

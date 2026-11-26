@@ -303,9 +303,12 @@ end
 
 local function place(bufnr, r, width, keys)
   local open = r.comment.status ~= "resolved"
+  local row = live_row(bufnr, r)
+  local line = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1] or ""
+  r.drifted = open and line ~= r.comment.line_text
   local sign = not open and "✓" or (r.drifted and "⚠" or "✎")
   local virt = M.comment_lines(r.comment, r.drifted, width, { indent = r.indent, keys = keys })
-  return vim.api.nvim_buf_set_extmark(bufnr, ns, live_row(bufnr, r) - 1, 0, {
+  return vim.api.nvim_buf_set_extmark(bufnr, ns, row - 1, 0, {
     id = r.mark,
     sign_text = sign,
     sign_hl_group = open and "NrevSign" or "NrevSignResolved",
@@ -314,12 +317,12 @@ local function place(bufnr, r, width, keys)
   }), #virt
 end
 
-function M.update_keys(bufnr)
+function M.update_keys(bufnr, leaving)
   local rows = vim.b[bufnr].nrev_comments and rendered[bufnr] and active[bufnr]
   if not rows then
     return
   end
-  local hit = row_at(bufnr, rows.list, cursor_row(bufnr))
+  local hit = not leaving and row_at(bufnr, rows.list, cursor_row(bufnr))
   local id = hit and hit.id
   if id == rows.id then
     return
@@ -351,7 +354,6 @@ local function render(bufnr, comments)
       row_end = math.min(c.line_end, count),
       id = c.id,
       comment = c,
-      drifted = c.status == "open" and line ~= c.line_text,
       indent = indent,
     })
   end
@@ -598,6 +600,12 @@ function M.setup(opts)
     group = group,
     callback = function(ev)
       M.update_keys(ev.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "WinLeave", "BufLeave" }, {
+    group = group,
+    callback = function(ev)
+      M.update_keys(ev.buf, true)
     end,
   })
   vim.api.nvim_create_autocmd("BufReadPost", {

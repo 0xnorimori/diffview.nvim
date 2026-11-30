@@ -176,24 +176,27 @@ local function refresh_counts(view, state)
 end
 
 local STRIP = "%!v:lua.require'diffview.clubmate'.strip()"
+local TABS = "%!v:lua.require'diffview.clubmate'.tabs()"
 
 local function apply_tabline()
-  local state = reviews[api.nvim_get_current_tabpage()]
-  if state then
-    if saved_tabline == nil then
-      saved_tabline = { show = vim.o.showtabline, line = vim.o.tabline }
-    end
-    if state.layout == "inline" then
-      vim.o.tabline = STRIP
-      vim.o.showtabline = 2
-    else
-      vim.o.showtabline = 0
+  if next(reviews) == nil then
+    if saved_tabline ~= nil then
+      vim.o.showtabline = saved_tabline.show
       vim.o.tabline = saved_tabline.line
+      saved_tabline = nil
     end
-  elseif saved_tabline ~= nil then
+    return
+  end
+  if saved_tabline == nil then
+    saved_tabline = { show = vim.o.showtabline, line = vim.o.tabline }
+  end
+  local state = reviews[api.nvim_get_current_tabpage()]
+  if state and state.layout == "inline" then
+    vim.o.tabline = STRIP
+    vim.o.showtabline = 2
+  else
     vim.o.showtabline = saved_tabline.show
-    vim.o.tabline = saved_tabline.line
-    saved_tabline = nil
+    vim.o.tabline = saved_tabline.line == "" and TABS or saved_tabline.line
   end
 end
 
@@ -256,7 +259,12 @@ local function decorate(view, state)
     local win = layout.b
     if win:is_valid() then
       utils.set_local(win.id, profile)
-      vim.wo[win.id].winbar = inline_winbar(state, view.cur_entry and view.cur_entry.path or "")
+      local path = view.cur_entry and view.cur_entry.path or ""
+      if state.layout == "inline" then
+        vim.wo[win.id].winbar = inline_winbar(state, path)
+      else
+        vim.wo[win.id].winbar = winbar(state.labels.right, path, side_tag(view, state, "b", win))
+      end
     end
     return
   end
@@ -272,14 +280,17 @@ local function decorate(view, state)
   fill.cover(view)
 end
 
-local function layout_class(view, state)
-  return state.layout == "inline" and Diff1Inline or view.default_layout
+local function layout_class(view, state, entry)
+  if state.layout == "inline" or entry.status == "A" or entry.status == "?" then
+    return Diff1Inline
+  end
+  return view.default_layout
 end
 
 local function convert(view, state)
-  local cls = layout_class(view, state)
   local cur_changed = false
   for _, entry in view.files:iter() do
+    local cls = layout_class(view, state, entry)
     if entry.kind ~= "conflicting" and entry.layout.class ~= cls then
       entry:convert_layout(cls)
       cur_changed = cur_changed or entry == view.cur_entry
@@ -346,7 +357,7 @@ end
 
 local function watch(view, state)
   view.emitter:on("files_updated", function()
-    if state.layout and convert(view, state) and view.cur_entry then
+    if convert(view, state) and view.cur_entry then
       open_file(view, state, view.tabpage, view.cur_entry)
     end
     local changed = false
@@ -787,6 +798,28 @@ end
 
 local function strip_esc(text)
   return (text:gsub("%%", "%%%%"))
+end
+
+local function tab_label(tab)
+  local state = reviews[tab]
+  if state then
+    return "Review · " .. (state.meta.changes or state.labels.right)
+  end
+  local buf = api.nvim_win_get_buf(api.nvim_tabpage_get_win(tab))
+  local name = api.nvim_buf_get_name(buf)
+  local label = name == "" and "[No Name]" or vim.fn.fnamemodify(name, ":t")
+  return vim.bo[buf].modified and label .. " +" or label
+end
+
+function M.tabs()
+  local cur = api.nvim_get_current_tabpage()
+  local parts = {}
+  for i, tab in ipairs(api.nvim_list_tabpages()) do
+    local label = vim.fn.strcharpart(tab_label(tab), 0, 40)
+    table.insert(parts, ("%s%%%dT %s "):format(tab == cur and "%#TabLineSel#" or "%#TabLine#", i, strip_esc(label)))
+  end
+  table.insert(parts, "%#TabLineFill#%T")
+  return table.concat(parts)
 end
 
 function M.strip()

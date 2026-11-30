@@ -168,6 +168,7 @@ describe("diffview.clubmate v3", function()
   end
 
   it("closes the panel in the inline layout and draws a strip on top", function()
+    local show = vim.o.showtabline
     clubmate.set_layout("inline", tab)
     assert.is_falsy(view().panel:is_open())
     eq(2, vim.o.showtabline)
@@ -181,7 +182,7 @@ describe("diffview.clubmate v3", function()
     end)
     assert.truthy(strip():find("‹ new.txt 2 of 2 ›", 1, true))
     clubmate.set_layout("split", tab)
-    eq(0, vim.o.showtabline)
+    eq(show, vim.o.showtabline)
     assert.is_truthy(view().panel:is_open())
   end)
 

@@ -49,26 +49,26 @@ describe("diffview.clubmate review profile", function()
     return (vim.wo[win].winbar:gsub("%%#[^#]*#", ""))
   end
 
-  it("review tab hides tabline and relative numbers", function()
+  it("review tab keeps the tabline and drops relative numbers", function()
     clubmate.close(tab)
-    vim.o.showtabline = 2
+    vim.o.showtabline = 1
     vim.o.relativenumber = true
+    vim.cmd("edit " .. repo .. "/a_test.go")
     open_review()
-    eq(0, vim.o.showtabline)
+    eq(1, vim.o.showtabline)
+    local tabs = vim.api.nvim_eval_statusline(vim.o.tabline, { use_tabline = true }).str
+    eq(" a_test.go  Review · Working tree ", tabs)
     eq(2, #diff_wins())
     for _, w in ipairs(diff_wins()) do
       eq({ true, false }, { vim.wo[w].number, vim.wo[w].relativenumber })
     end
-
-    vim.cmd("tabnew")
-    eq(2, vim.o.showtabline)
-    vim.cmd("tabclose")
-    eq(0, vim.o.showtabline)
+    vim.o.relativenumber = false
 
     clubmate.close(tab)
-    vim.wait(50)
-    eq(2, vim.o.showtabline)
-    vim.o.relativenumber = false
+    wait_for(function()
+      return vim.o.tabline == ""
+    end)
+    open_review()
   end)
 
   it("winbar leads with label and tag", function()
@@ -130,64 +130,73 @@ describe("diffview.clubmate review profile", function()
     end
   end
 
-  it("new file shows filler on the left", function()
-    clubmate.close(tab)
-    tab = clubmate.open({ cwd = repo, base = "HEAD", labels = { left = "Before turn 3" } })
-    wait_for(function()
-      return opened(view(), "a.go")
-    end)
+  local function inline_added(win)
+    local ns = vim.api.nvim_create_namespace("diffview_inline")
+    local n = 0
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, { details = true })) do
+      if m[4].line_hl_group == "DiffAdd" then
+        n = n + 1
+      end
+    end
+    return n
+  end
+
+  it("new file shows one pane with every line added", function()
     select("new.txt")
     local layout = view().cur_layout
-    local left, right = layout.a.id, layout.b.id
-    eq("New file — nothing before turn 3", message(left))
-    assert.is_truthy(vim.wo[left].fillchars:find("diff:╱", 1, true))
-    eq(vim.fn.getwininfo(right)[1].textoff, vim.fn.getwininfo(left)[1].textoff)
-    local column = vim.api.nvim_eval_statusline(vim.wo[left].statuscolumn, { winid = left, use_statuscol_lnum = 1 })
-    eq("", vim.trim(column.str))
-    local info = vim.fn.getwininfo(left)[1]
-    local row = string.rep("╱", info.width - info.textoff)
-    local ns = vim.api.nvim_create_namespace("diffview_fill")
-    local hatch = vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(left), ns, 0, -1, { details = true })[1][4]
-    eq(row, hatch.virt_text[1][1])
-    eq(info.height - 1, #hatch.virt_lines)
-    eq(row, hatch.virt_lines[1][1][1])
-    assert.is_truthy(vim.wo[left].winhl:find("DiffDelete:DiffviewDiffDeleteDim", 1, true))
-    eq({ "DiffAdd", "DiffAdd", "DiffAdd" }, diff_hl(right))
-    eq("Before turn 3  did not exist  %<new.txt", vim.trim(bar_text(left)))
-    eq("Working tree  new file · 3 lines  %<new.txt", vim.trim(bar_text(right)))
-    assert.is_truthy(vim.wo[right].winbar:find("%#DiffviewWinBarTagAdded# new file · 3 lines %#", 1, true))
-    eq("DiffviewReviewChipNew", vim.api.nvim_get_hl(0, { name = "DiffviewWinBarTagAdded" }).link)
-  end)
-
-  it("centres the new file message in the hatching and drops it for a modified file", function()
-    select("new.txt")
-    local left = view().cur_layout.a.id
-    local fill = require("diffview.review.fill")
-    local float = fill.float(left)
-    local width = vim.fn.strdisplaywidth(" New file — nothing before HEAD ")
-    vim.api.nvim_win_set_width(left, 60)
+    eq(1, #layout.windows)
+    local win = layout.b.id
     wait_for(function()
-      return vim.api.nvim_win_get_config(float).width == width
+      return inline_added(win) == 3
     end)
-    local info = vim.fn.getwininfo(left)[1]
-    local conf = vim.api.nvim_win_get_config(float)
-    eq({ "win", left, 1 + 1, info.textoff + math.floor((60 - info.textoff - width) / 2), false },
-      { conf.relative, conf.win, conf.row, conf.col, conf.focusable })
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(left), -1, 0, -1, { details = true })) do
-      eq(nil, (m[4].virt_text or { { "" } })[1][1]:find("New file", 1, true))
-    end
+    eq(nil, message(win))
+    eq("Working tree  new file · 3 lines  %<new.txt", vim.trim(bar_text(win)))
+    assert.is_truthy(vim.wo[win].winbar:find("%#DiffviewWinBarTagAdded# new file · 3 lines %#", 1, true))
+    eq("DiffviewReviewChipNew", vim.api.nvim_get_hl(0, { name = "DiffviewWinBarTagAdded" }).link)
 
     select("a.go")
-    eq(nil, fill.float(left))
-    eq(false, vim.api.nvim_win_is_valid(float))
+    eq(2, #diff_wins())
+  end)
 
-    select("new.txt")
-    float = fill.float(view().cur_layout.a.id)
+  it("opens a review whose first file is new in one pane", function()
     clubmate.close(tab)
+    for _, f in ipairs({ "a.go", "a_test.go", "b_test.go" }) do
+      git(repo, "add", f)
+    end
+    git(repo, "commit", "-q", "-m", "all but new")
+    tab = clubmate.open({ cwd = repo, base = "HEAD" })
     wait_for(function()
-      return not vim.api.nvim_win_is_valid(float)
+      local l = view().cur_layout
+      return opened(view(), "new.txt") and #l.windows == 1 and inline_added(l.b.id) == 3
     end)
+
+    git(repo, "add", "new.txt")
+    git(repo, "commit", "-q", "-m", "new")
+    vim.fn.writefile({ "one", "2", "three" }, repo .. "/new.txt")
+    clubmate.close(tab)
+    tab = clubmate.open({ cwd = repo, base = "HEAD" })
+    wait_for(function()
+      return opened(view(), "new.txt") and #diff_wins() == 2
+    end)
+  end)
+
+  it("centres the deleted file message in the hatching and drops it for a modified file", function()
+    clubmate.close(tab)
+    vim.fn.delete(repo .. "/a_test.go")
     open_review()
+    select("a_test.go")
+    local right = view().cur_layout.b.id
+    local fill = require("diffview.review.fill")
+    local float = fill.float(right)
+    local info = vim.fn.getwininfo(right)[1]
+    local width = math.min(vim.fn.strdisplaywidth(" Deleted in the working tree "), info.width - info.textoff)
+    local conf = vim.api.nvim_win_get_config(float)
+    eq({ "win", right, 1, info.textoff + math.floor((info.width - info.textoff - width) / 2), false },
+      { conf.relative, conf.win, conf.row, conf.col, conf.focusable })
+
+    select("a.go")
+    eq(nil, fill.float(right))
+    eq(false, vim.api.nvim_win_is_valid(float))
   end)
 
   it("deleted file mirrors it", function()
@@ -253,17 +262,20 @@ describe("diffview.clubmate review profile", function()
   end)
 
   it("keeps the filler message out of other review tabs", function()
+    clubmate.close(tab)
+    vim.fn.delete(repo .. "/a_test.go")
+    open_review()
     local first = tab
-    select("new.txt")
-    local first_left = view().cur_layout.a.id
+    select("a_test.go")
+    local first_right = view().cur_layout.b.id
     tab = clubmate.open({ cwd = repo, base = "HEAD" })
     wait_for(function()
       local cur = view().cur_entry
       return cur ~= nil and cur.opened
     end)
     select("a.go")
-    eq(nil, message(view().cur_layout.a.id))
-    eq("New file — nothing before HEAD", message(first_left))
+    eq(nil, message(view().cur_layout.b.id))
+    eq("Deleted in the working tree", message(first_right))
     clubmate.close(first)
   end)
 

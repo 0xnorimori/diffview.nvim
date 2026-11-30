@@ -77,7 +77,7 @@ local function notify(kind, path, tab)
   end
   local state = reviews[api.nvim_get_current_tabpage()]
   if state and state.layout == "inline" then
-    vim.cmd("redrawtabline")
+    vim.cmd("redrawstatus!")
   end
 end
 
@@ -190,14 +190,7 @@ local function apply_tabline()
   if saved_tabline == nil then
     saved_tabline = { show = vim.o.showtabline, line = vim.o.tabline }
   end
-  local state = reviews[api.nvim_get_current_tabpage()]
-  if state and state.layout == "inline" then
-    vim.o.tabline = STRIP
-    vim.o.showtabline = 2
-  else
-    vim.o.showtabline = saved_tabline.show
-    vim.o.tabline = saved_tabline.line == "" and TABS or saved_tabline.line
-  end
+  vim.o.tabline = saved_tabline.line == "" and TABS or saved_tabline.line
 end
 
 local function esc(text)
@@ -245,13 +238,6 @@ end
 
 local profile = { number = true, relativenumber = false, cursorline = true, cursorlineopt = "number" }
 
-local function inline_winbar(state, path)
-  return table.concat({
-    "%#DiffviewWinBarLabel# %<", esc(path), " %#DiffviewWinBarTag# inline %#DiffviewWinBarPath# ",
-    esc(state.labels.left), " → ", esc(state.labels.right),
-  })
-end
-
 local function decorate(view, state)
   fill.apply(view)
   local layout = view.cur_layout
@@ -261,7 +247,7 @@ local function decorate(view, state)
       utils.set_local(win.id, profile)
       local path = view.cur_entry and view.cur_entry.path or ""
       if state.layout == "inline" then
-        vim.wo[win.id].winbar = inline_winbar(state, path)
+        vim.wo[win.id].winbar = STRIP
       else
         vim.wo[win.id].winbar = winbar(state.labels.right, path, side_tag(view, state, "b", win))
       end

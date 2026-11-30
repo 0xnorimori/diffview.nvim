@@ -135,7 +135,8 @@ function FilePanel:get_config()
   if not self.drawer then
     return conf
   end
-  local top = vim.o.showtabline == 2 and 1 or 0
+  local tabline = vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1)
+  local top = (tabline and 1 or 0) + 1
   local bottom = vim.o.cmdheight + (vim.o.laststatus > 0 and 1 or 0)
   return {
     type = "float",

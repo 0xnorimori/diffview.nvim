@@ -323,7 +323,8 @@ describe("diffview.clubmate review profile", function()
     eq(vim.api.nvim_get_hl(0, { name = "DiffDelete" }).bg, deleted.bg)
     eq({ { 1, "DiffAdd" }, { 2, "DiffAdd" } }, added)
     eq(false, vim.wo[win].diff)
-    eq("%<a.go  inline  HEAD → Working tree", vim.trim(bar_text(win)))
+    local bar = vim.api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, use_winbar = true }).str
+    assert.truthy(bar:find("‹ a.go 1 of ", 1, true))
 
     clubmate.set_layout("split", tab)
     wait_for(function()

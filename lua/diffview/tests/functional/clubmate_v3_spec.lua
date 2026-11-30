@@ -160,18 +160,23 @@ describe("diffview.clubmate v3", function()
   end)
 
   local function strip()
-    return vim.api.nvim_eval_statusline(vim.o.tabline, { use_tabline = true }).str
+    local win = view().cur_layout.b.id
+    return vim.api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, use_winbar = true }).str
   end
 
   local function floating(win)
     return win ~= nil and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative ~= ""
   end
 
-  it("closes the panel in the inline layout and draws a strip on top", function()
+  it("closes the panel in the inline layout, keeps the tabs and draws the strip in the winbar", function()
     local show = vim.o.showtabline
     clubmate.set_layout("inline", tab)
     assert.is_falsy(view().panel:is_open())
-    eq(2, vim.o.showtabline)
+    eq(show, vim.o.showtabline)
+    assert.truthy(vim.api.nvim_eval_statusline(vim.o.tabline, { use_tabline = true }).str:find("Review · Working tree", 1, true))
+    wait_for(function()
+      return strip():find("‹ a.go 1 of 2 ›", 1, true) ~= nil
+    end)
     local s = strip()
     assert.truthy(s:find("Review", 1, true))
     assert.truthy(s:find("0/2 · 0 open", 1, true))
@@ -194,7 +199,7 @@ describe("diffview.clubmate v3", function()
     assert.is_true(floating(p.header_win))
     assert.is_true(floating(p.footer_win))
     local conf = vim.api.nvim_win_get_config(p.header_win)
-    eq({ 1, 0 }, { conf.row, conf.col })
+    eq({ 2, 0 }, { conf.row, conf.col })
     eq(vim.api.nvim_win_get_config(p.winid).row, conf.row + conf.height)
     eq(p.winid, vim.api.nvim_get_current_win())
     local line = vim.api.nvim_buf_get_lines(p.bufid, vim.api.nvim_win_get_cursor(p.winid)[1] - 1, -1, false)[1]

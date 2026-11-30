@@ -109,13 +109,13 @@ function FilePanel:init(adapter, files, path_args, rev_pretty_name)
     end,
   })
 
-  self.resize_au = api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+  self.resize_au = api.nvim_create_autocmd({ "WinResized", "VimResized", "TabEnter", "TabClosed" }, {
     group = chrome_group,
     callback = function(ev)
       if not self:is_open() then
         return
       end
-      local mine = ev.event == "VimResized"
+      local mine = ev.event ~= "WinResized" and (ev.event == "VimResized" or self.drawer)
       for _, win in ipairs(mine and {} or vim.v.event.windows or {}) do
         if win == self.winid or win == self.header_win or win == self.footer_win then
           mine = true

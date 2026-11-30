@@ -200,6 +200,13 @@ describe("diffview.clubmate v3", function()
     assert.is_true(floating(p.footer_win))
     local conf = vim.api.nvim_win_get_config(p.header_win)
     eq({ 2, 0 }, { conf.row, conf.col })
+    vim.o.showtabline = 1
+    vim.cmd("1tabclose")
+    eq(1, vim.api.nvim_win_get_config(p.header_win).row)
+    vim.cmd("tabnew")
+    vim.cmd("tabprevious")
+    eq(2, vim.api.nvim_win_get_config(p.header_win).row)
+    vim.api.nvim_set_current_win(p.winid)
     eq(vim.api.nvim_win_get_config(p.winid).row, conf.row + conf.height)
     eq(p.winid, vim.api.nvim_get_current_win())
     local line = vim.api.nvim_buf_get_lines(p.bufid, vim.api.nvim_win_get_cursor(p.winid)[1] - 1, -1, false)[1]

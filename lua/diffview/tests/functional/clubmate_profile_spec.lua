@@ -158,6 +158,21 @@ describe("diffview.clubmate review profile", function()
     eq(2, #diff_wins())
   end)
 
+  it("keeps the layout the user cycled to on a refresh", function()
+    require("diffview.actions").cycle_layout()
+    local cycled = view().cur_entry.layout.class
+    assert.is_truthy(cycled ~= view().default_layout)
+    local updated = false
+    view().emitter:once("files_updated", function()
+      updated = true
+    end)
+    view():update_files()
+    wait_for(function()
+      return updated
+    end)
+    eq(cycled, view().cur_entry.layout.class)
+  end)
+
   it("opens a review whose first file is new in one pane", function()
     clubmate.close(tab)
     for _, f in ipairs({ "a.go", "a_test.go", "b_test.go" }) do

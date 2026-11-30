@@ -284,7 +284,10 @@ local function layout_class(view, state, entry)
   if state.layout == "inline" or entry.status == "A" or entry.status == "?" then
     return Diff1Inline
   end
-  return view.default_layout
+  if entry.layout:instanceof(Diff1Inline) then
+    return view.default_layout
+  end
+  return entry.layout.class
 end
 
 local function convert(view, state)

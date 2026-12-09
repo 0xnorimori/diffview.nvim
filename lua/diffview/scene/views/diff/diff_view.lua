@@ -225,7 +225,7 @@ end)
 ---@param highlight? boolean Bring the cursor to the file entry in the panel.
 ---@return FileEntry?
 function DiffView:next_file(highlight)
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() then return end
 
@@ -248,7 +248,7 @@ end
 ---@param highlight? boolean Bring the cursor to the file entry in the panel.
 ---@return FileEntry?
 function DiffView:prev_file(highlight)
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() then return end
 
@@ -274,7 +274,7 @@ end
 ---@param highlight? boolean Bring the cursor to the file entry in the panel.
 DiffView.set_file = async.void(function(self, file, focus, highlight)
   ---@diagnostic disable: invisible
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() or not file then return end
 
@@ -354,7 +354,10 @@ DiffView.update_files = debounce.debounce_trailing(
 
     ---@type PerfTimer
     local perf = PerfTimer("[DiffView] Status Update")
-    self:ensure_layout()
+    if not self:ensure_layout() then
+      callback({ "The update was cancelled." })
+      return
+    end
 
     -- If left is tracking HEAD and right is LOCAL: Update HEAD rev.
     local new_head
@@ -485,6 +488,12 @@ DiffView.update_files = debounce.debounce_trailing(
     end
     await(async.wrap(classify.apply, 3)(self.adapter, all_files))
     await(async.scheduler())
+
+    if self.closing:check() or not self:is_cur_tabpage() then
+      callback({ "The update was cancelled." })
+      return
+    end
+
     local fold_state = self.panel:save_fold_state()
     local cursor_pos = self.panel:save_cursor_position()
     self.files:update_file_trees()

@@ -310,6 +310,82 @@ describe("diffview file panel review", function()
     eq("a.go", panel().cur_file.path)
   end)
 
+  local function close_diff_panes(v)
+    for _, win in ipairs(v.cur_layout.windows) do
+      vim.api.nvim_win_close(win.id, true)
+    end
+  end
+
+  it("opens nothing in another tab when the review closes during an update", function()
+    open()
+    local v = view()
+    local user_tab = vim.api.nvim_list_tabpages()[1]
+    local wins = vim.api.nvim_tabpage_list_wins(user_tab)
+    local classify = require("diffview.review.classify")
+    local apply, resume = classify.apply, nil
+    classify.apply = function(adapter, files, callback)
+      apply(adapter, files, function(...)
+        local args = { ... }
+        resume = function()
+          callback(unpack(args))
+        end
+      end)
+    end
+    local result
+    v:update_files(function(err)
+      result = err or {}
+    end)
+    local held = vim.wait(10000, function()
+      return resume ~= nil
+    end, 20)
+    classify.apply = apply
+    assert(held, "classify was not called")
+    vim.cmd("tabclose")
+    wait_for(function()
+      return v.closing:check()
+    end)
+    resume()
+    wait_for(function()
+      return result ~= nil
+    end)
+    eq({ "The update was cancelled." }, result)
+    eq(wins, vim.api.nvim_tabpage_list_wins(user_tab))
+  end)
+
+  it("rebuilds closed diff panes in its own tab only", function()
+    open()
+    local v = view()
+    local user_tab = vim.api.nvim_list_tabpages()[1]
+    local wins = vim.api.nvim_tabpage_list_wins(user_tab)
+    close_diff_panes(v)
+    vim.api.nvim_set_current_tabpage(user_tab)
+    v:set_file(v.cur_entry, false)
+    eq(wins, vim.api.nvim_tabpage_list_wins(user_tab))
+    vim.api.nvim_set_current_tabpage(tab)
+    wait_for(function()
+      return v.cur_layout:is_valid()
+    end)
+    eq(tab, vim.api.nvim_win_get_tabpage(v.cur_layout.b.id))
+    eq(tab, vim.api.nvim_win_get_tabpage(v.panel.winid))
+  end)
+
+  it("closes a panel whose review tab is gone instead of failing", function()
+    open()
+    local v = view()
+    local buf = v.panel.bufid
+    vim.api.nvim_set_current_tabpage(vim.api.nvim_list_tabpages()[1])
+    v.panel:close()
+    v.panel:open()
+    vim.cmd("noautocmd tabclose " .. vim.api.nvim_tabpage_get_number(tab))
+    eq(true, v.panel:is_open())
+    v:set_file(v.cur_entry, false)
+    wait_for(function()
+      return not vim.api.nvim_buf_is_valid(buf)
+    end)
+    eq(nil, view())
+    eq({}, clubmate.reviews())
+  end)
+
   it("draws the same panel without Send for a plain DiffviewOpen", function()
     local lib = require("diffview.lib")
     require("diffview").open({ "-C" .. repo, "HEAD" })

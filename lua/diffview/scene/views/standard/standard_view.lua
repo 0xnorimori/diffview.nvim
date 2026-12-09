@@ -8,6 +8,7 @@ local Diff4 = lazy.access("diffview.scene.layouts.diff_4", "Diff4") ---@type Dif
 local Panel = lazy.access("diffview.ui.panel", "Panel") ---@type Panel|LazyModule
 local View = lazy.access("diffview.scene.view", "View") ---@type View|LazyModule
 local config = lazy.require("diffview.config") ---@module "diffview.config"
+local lib = lazy.require("diffview.lib") ---@module "diffview.lib"
 local oop = lazy.require("diffview.oop") ---@module "diffview.oop"
 local utils = lazy.require("diffview.utils") ---@module "diffview.utils"
 
@@ -86,11 +87,33 @@ end
 
 ---@override
 ---Ensure both left and right windows exist in the view's tabpage.
+---@return boolean
 function StandardView:ensure_layout()
+  if self.closing:check() or not api.nvim_tabpage_is_valid(self.tabpage) then
+    vim.schedule(function()
+      self:dispose()
+    end)
+    return false
+  end
+
+  if not self:is_cur_tabpage() then return false end
+
   if self.cur_layout then
     self.cur_layout:ensure()
   else
     self:init_layout()
+  end
+
+  return true
+end
+
+---@private
+function StandardView:dispose()
+  lib.dispose_view(self)
+  self:close()
+
+  if self.panel:is_open() then
+    self.panel:destroy()
   end
 end
 

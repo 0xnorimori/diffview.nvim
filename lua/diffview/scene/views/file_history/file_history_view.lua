@@ -125,7 +125,7 @@ FileHistoryView._set_file = async.void(function(self, file)
 end)
 
 function FileHistoryView:next_item()
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() then return end
 
@@ -143,7 +143,7 @@ function FileHistoryView:next_item()
 end
 
 function FileHistoryView:prev_item()
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() then return end
 
@@ -165,7 +165,7 @@ end
 ---@param focus? boolean
 FileHistoryView.set_file = async.void(function(self, file, focus)
   ---@diagnostic disable: invisible
-  self:ensure_layout()
+  if not self:ensure_layout() then return end
 
   if self:file_safeguard() or not file then return end
 

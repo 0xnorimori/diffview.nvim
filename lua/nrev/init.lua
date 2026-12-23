@@ -9,6 +9,7 @@ local KEYS = ",rr reply · ,rx resolve · ,rd delete"
 local AUTHORS = { agent = "agent", user = "you" }
 local DEFAULT_WIDTH = 80
 local MAX_INDENT = 16
+local EXEC_TIMEOUT = 10000
 
 local function resolved_hl(name)
   return vim.api.nvim_get_hl(0, { name = name, link = false })
@@ -109,6 +110,19 @@ function M.run(args, cwd, cb)
   vim.list_extend(cmd, args)
   table.insert(queue, { cmd = cmd, cwd = cwd, cb = cb })
   process_queue()
+end
+
+function M.exec(args, cwd, cb)
+  local b = bin()
+  local done = vim.schedule_wrap(cb)
+  if not b then
+    done({ code = -1, stdout = "", stderr = "nrev binary not found" })
+    return
+  end
+  local ok, err = pcall(vim.system, vim.list_extend({ b }, args), { cwd = cwd, text = true, timeout = EXEC_TIMEOUT }, done)
+  if not ok then
+    done({ code = -1, stdout = "", stderr = tostring(err) })
+  end
 end
 
 local toplevel_cache = {}
@@ -234,7 +248,9 @@ function M.comment_lines(c, drifted, width, opts)
   local indent = math.max(math.min(opts.indent or 0, MAX_INDENT, width - 12), 0)
   local pad = { string.rep(" ", indent) }
   if c.status == "resolved" then
-    local summary = ("%s ✓ %s · resolved · %s"):format(RULE_RESOLVED, c.type, (c.text or ""):match("[^\n]*"))
+    local sent = (c.sent or "") ~= ""
+    local state = sent and ("sent to " .. c.sent) or "resolved"
+    local summary = ("%s ✓ %s · %s · %s"):format(RULE_RESOLVED, c.type, state, (c.text or ""):match("[^\n]*"))
     return { { pad, { cut(summary, math.max(width - indent, 1)), "NrevResolved" } } }
   end
   local rule = { drifted and RULE_DRIFT or RULE, "NrevRule" }
@@ -354,8 +370,15 @@ function M.update_keys(bufnr, leaving)
   rows.id = id
 end
 
-local function render(bufnr, comments)
-  rendered[bufnr] = comments
+function M.in_scope(comments, scope)
+  return vim.tbl_filter(function(c)
+    return (c.scope or "") == scope
+  end, comments)
+end
+
+local function render(bufnr, all)
+  rendered[bufnr] = all
+  local comments = M.in_scope(all, require("nrev.diffview").buf_scope(bufnr))
   vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
   local count = vim.api.nvim_buf_line_count(bufnr)
   local width = pane_width(bufnr)
@@ -445,6 +468,7 @@ function M.add()
     end
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
   end
+  local scope, drawn = require("nrev.diffview").win_scope(vim.api.nvim_get_current_win())
   vim.ui.input({ prompt = "Comment: " }, function(text)
     if not text or text == "" then
       return
@@ -460,10 +484,14 @@ function M.add()
       "--line-text", line_text,
       "--type", "note",
       "--text", text,
+      "--scope", scope,
     }, info.cwd, function(out)
       if out.code ~= 0 then
         vim.notify("nrev add failed: " .. (out.stderr or ""), vim.log.levels.ERROR)
         return
+      end
+      if not drawn then
+        vim.notify("nrev: added outside this review")
       end
       comments_changed()
       M.refresh(bufnr)
@@ -582,7 +610,8 @@ end
 function M.export(dir)
   local info = not dir and buf_info(vim.api.nvim_get_current_buf())
   local cwd = dir or info and info.cwd or vim.uv.cwd()
-  M.run({ "list", "--md", "--status", "open" }, cwd, function(out)
+  local scope = require("nrev.diffview").tab_scope()
+  M.run({ "list", "--md", "--status", "open", "--scope", scope }, cwd, function(out)
     if out.code ~= 0 then
       return
     end
@@ -599,7 +628,8 @@ function M.pick()
   end
   local info = buf_info(vim.api.nvim_get_current_buf())
   local cwd = info and info.cwd or vim.uv.cwd()
-  M.run({ "list", "--json", "--status", "all" }, cwd, function(out)
+  local scope = require("nrev.diffview").tab_scope()
+  M.run({ "list", "--json", "--status", "all", "--scope", scope }, cwd, function(out)
     if out.code ~= 0 then
       return
     end
@@ -609,7 +639,7 @@ function M.pick()
     end
     local entries = {}
     for _, c in ipairs(comments) do
-      table.insert(entries, ("%s:%d [%s/%s] %s"):format(c.file, c.line_start, c.type, c.status, c.text))
+      table.insert(entries, ("%s:%d [%s/%s] %s"):format(c.file, c.line_start, c.type, (c.sent or "") ~= "" and "sent" or c.status, c.text))
     end
     fzf.fzf_exec(entries, {
       prompt = "review> ",

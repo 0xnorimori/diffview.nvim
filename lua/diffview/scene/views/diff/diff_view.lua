@@ -12,10 +12,10 @@ local FilePanel = lazy.access("diffview.scene.views.diff.file_panel", "FilePanel
 local PerfTimer = lazy.access("diffview.perf", "PerfTimer") ---@type PerfTimer|LazyModule
 local RevType = lazy.access("diffview.vcs.rev", "RevType") ---@type RevType|LazyModule
 local StandardView = lazy.access("diffview.scene.views.standard.standard_view", "StandardView") ---@type StandardView|LazyModule
-local classify = lazy.require("diffview.review.classify") ---@module "diffview.review.classify"
 local config = lazy.require("diffview.config") ---@module "diffview.config"
 local debounce = lazy.require("diffview.debounce") ---@module "diffview.debounce"
 local fill = lazy.require("diffview.review.fill") ---@module "diffview.review.fill"
+local review_files = lazy.require("diffview.review.files") ---@module "diffview.review.files"
 local utils = lazy.require("diffview.utils") ---@module "diffview.utils"
 local vcs_utils = lazy.require("diffview.vcs.utils") ---@module "diffview.vcs.utils"
 local GitAdapter = lazy.access("diffview.vcs.adapters.git", "GitAdapter") ---@type GitAdapter|LazyModule
@@ -486,7 +486,7 @@ DiffView.update_files = debounce.debounce_trailing(
     for _, file in self.files:iter() do
       all_files[#all_files + 1] = file
     end
-    await(async.wrap(classify.apply, 3)(self.adapter, all_files))
+    await(async.wrap(review_files.load, 3)(self, all_files))
     await(async.scheduler())
 
     if self.closing:check() or not self:is_cur_tabpage() then

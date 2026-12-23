@@ -163,21 +163,36 @@ local function parse_rows(out)
   return rows
 end
 
-local function parse_comments(out)
-  local counts, list = {}, {}
+local function parse_comments(out, scope)
+  local counts, list, others = {}, {}, 0
   if out.code ~= 0 or not out.stdout or out.stdout == "" then
     return counts, nil
   end
   local ok, comments = pcall(vim.json.decode, out.stdout)
   if ok and type(comments) == "table" then
     for _, c in ipairs(comments) do
-      if c.status == "open" then
-        counts[c.file] = (counts[c.file] or 0) + 1
+      local own = (c.scope or "") == (scope or "")
+      if own then
+        list[#list + 1] = c
       end
-      list[#list + 1] = c
+      if c.status == "open" and own then
+        counts[c.file] = (counts[c.file] or 0) + 1
+      elseif c.status == "open" then
+        others = others + 1
+      end
     end
   end
-  return counts, list
+  return counts, list, others
+end
+
+local function show_comments(panel, list, others)
+  if list then
+    panel.comments, panel.other_comments = list, others
+  end
+end
+
+local function read_only(view)
+  return view.right.type == RevType.COMMIT
 end
 
 local function cwd(view)
@@ -191,9 +206,9 @@ function M.refresh(view)
   nrev.run({ "reviewed", "list" }, cwd(view), function(out)
     local rows = parse_rows(out)
     nrev.run({ "list", "--json", "--status", "all" }, cwd(view), function(cout)
-      local counts, list = parse_comments(cout)
+      local counts, list, others = parse_comments(cout, view.nrev_scope)
       local files = entries(view)
-      M.content_ids(view.adapter, files, function(ids)
+      require("diffview.review.files").content_ids(view, files, function(ids)
         if not view_is_open(view) or view._nrev_gen ~= gen then
           return
         end
@@ -210,7 +225,7 @@ function M.refresh(view)
           local versions = rows[file.path]
           file.content_id = id
           file.reviewed = (versions and id and versions[id]) or false
-          file.stale = id ~= nil and versions ~= nil and not file.reviewed
+          file.stale = id ~= nil and versions ~= nil and not file.reviewed and not read_only(view)
           file.comments = counts[file.path] or 0
           flags[key(file)] = file.reviewed
         end
@@ -225,7 +240,7 @@ function M.refresh(view)
         end
         M.sync(view)
         if view.panel then
-          view.panel.comments = list or view.panel.comments
+          show_comments(view.panel, list, others)
           view.panel:refresh_review()
         end
         vim.api.nvim_exec_autocmds("User", {
@@ -276,10 +291,13 @@ function M.sync(view)
           rows[file.path][file.content_id] = true
         else
           local kept = kept_ids(view, file)
-          for id in pairs(rows[file.path] or {}) do
+          local versions = read_only(view) and { [file.content_id] = true } or rows[file.path] or {}
+          for id in pairs(versions) do
             if not kept[id] then
               nrev.run({ "reviewed", "unset", file.path, "--content-id", id }, cwd(view), written(view))
-              rows[file.path][id] = nil
+              if rows[file.path] then
+                rows[file.path][id] = nil
+              end
             end
           end
         end
@@ -297,12 +315,12 @@ function M.counts(view)
     if not view_is_open(view) then
       return
     end
-    local counts, list = parse_comments(out)
+    local counts, list, others = parse_comments(out, view.nrev_scope)
     for _, file in ipairs(entries(view)) do
       file.comments = counts[file.path] or 0
     end
     if view.panel then
-      view.panel.comments = list or view.panel.comments
+      show_comments(view.panel, list, others)
       view.panel:render()
       view.panel:redraw()
     end

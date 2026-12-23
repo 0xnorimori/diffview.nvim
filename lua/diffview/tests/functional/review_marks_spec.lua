@@ -199,6 +199,7 @@ describe("diffview.review.marks", function()
 
   helpers.nrev_it("rehashes only the working files that changed", function()
     local marks = require("diffview.review.marks")
+    view().nrev_files = nil
     local past = os.time() - 10
     for _, name in ipairs({ "a.go", "a_test.go", "b_test.go", "new.txt" }) do
       vim.uv.fs_utime(repo .. "/" .. name, past, past)

@@ -19,6 +19,49 @@ local function current_view()
   return view
 end
 
+local function pane_of(view, match)
+  local layout = view.cur_layout
+  for _, win in ipairs(layout and layout.windows or {}) do
+    if win:is_valid() and match(win.id) then
+      return true
+    end
+  end
+  return false
+end
+
+---@return string scope
+---@return boolean drawn false when the review of the tab does not draw what is added there
+function M.win_scope(winid)
+  local view = current_view()
+  local scope = view and view.nrev_scope or ""
+  if scope == "" then
+    return "", true
+  end
+  local pane = pane_of(view, function(id)
+    return id == winid
+  end)
+  return pane and scope or "", pane
+end
+
+---@return string
+function M.buf_scope(bufnr)
+  local view = current_view()
+  local scope = view and view.nrev_scope or ""
+  if scope == "" then
+    return ""
+  end
+  local pane = pane_of(view, function(id)
+    return vim.api.nvim_win_get_buf(id) == bufnr
+  end)
+  return pane and scope or ""
+end
+
+---@return string
+function M.tab_scope()
+  local view = current_view()
+  return view and view.nrev_scope or ""
+end
+
 local function view_is_open(view)
   local ok, lib = pcall(require, "diffview.lib")
   return ok and vim.tbl_contains(lib.views, view)
@@ -73,7 +116,7 @@ local function comments_changed()
     if view.files and view.adapter and view._nrev_db_watched and view._nrev_listed then
       marks.refresh(view)
     end
-    local layout = view.cur_layout
+    local layout = view.tabpage == vim.api.nvim_get_current_tabpage() and view.cur_layout
     for _, win in ipairs(layout and layout.windows or {}) do
       local buf = win:is_valid() and vim.api.nvim_win_get_buf(win.id)
       if buf and not seen[buf] then
@@ -172,7 +215,8 @@ local function partner_wins(bufnr)
   if not ok then
     return {}
   end
-  for _, view in ipairs(lib.views) do
+  local views = vim.list_extend({ current_view() }, lib.views)
+  for _, view in ipairs(views) do
     local layout = view.cur_layout
     local wins = layout and layout.windows or {}
     for _, win in ipairs(wins) do
@@ -253,6 +297,23 @@ function M.fill(bufnr, placed)
   end
 end
 
+local function tab_entered()
+  local nrev = require("nrev")
+  local shown = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    shown[vim.api.nvim_win_get_buf(win)] = true
+  end
+  for buf in pairs(fillers) do
+    if not shown[buf] then
+      clear(buf)
+    end
+  end
+  for buf in pairs(shown) do
+    nrev.rerender(buf)
+    nrev.refresh(buf)
+  end
+end
+
 local function rerender_tab()
   local nrev = require("nrev")
   local seen = {}
@@ -267,6 +328,12 @@ end
 
 function M.setup()
   local group = vim.api.nvim_create_augroup("nrev-diffview", { clear = true })
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    callback = function()
+      vim.schedule(tab_entered)
+    end,
+  })
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = "DiffviewReviewedToggled",

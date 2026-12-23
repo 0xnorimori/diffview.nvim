@@ -26,6 +26,15 @@ M.generated = {
   "Cargo.lock",
   "*-lock.json",
   "*-lock.yaml",
+  "vendor/",
+  "node_modules/",
+  "bower_components/",
+  "jspm_packages/",
+  "Pods/",
+  "Carthage/",
+  ".venv/",
+  "venv/",
+  "site-packages/",
 }
 
 local HEADER = "^// Code generated .* DO NOT EDIT%.$"

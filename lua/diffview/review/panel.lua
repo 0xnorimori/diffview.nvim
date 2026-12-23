@@ -3,6 +3,7 @@ local api = vim.api
 local M = {}
 
 M.MAX_COMMENTS = 3
+M.MAX_ABOUT = 3
 
 local Line = {}
 Line.__index = Line
@@ -206,6 +207,13 @@ function M.open_comments(panel)
 end
 
 ---@param panel FilePanel
+---@return integer
+function M.sendable(panel)
+  local meta = panel.host and panel.host.meta or {}
+  return M.open_comments(panel) + (meta.card and panel.other_comments or 0)
+end
+
+---@param panel FilePanel
 ---@return string
 function M.subtitle(panel)
   local meta = panel.host and panel.host.meta or {}
@@ -255,10 +263,21 @@ function M.header(panel, width)
 
   local title = M.line():add(" "):add("Review", "DiffviewReviewTitle")
   local subtitle = M.subtitle(panel)
-  if subtitle ~= "" then
+  if meta.title then
+    title:add(" " .. M.truncate(meta.title, inner - 7), "DiffviewReviewTitle")
+  elseif subtitle ~= "" then
     title:add(" " .. M.truncate(subtitle, inner - 7), "DiffviewReviewMuted")
   end
   lines[#lines + 1] = title
+  for n, text in ipairs(meta.about or {}) do
+    local rows = M.wrap(text, inner)
+    for i = 1, math.min(#rows, M.MAX_ABOUT) do
+      local row = i == M.MAX_ABOUT and #rows > i and (rows[i] .. " …") or rows[i]
+      lines[#lines + 1] = M.line()
+        :add(" ")
+        :add(M.truncate(row, inner), n == 1 and "DiffviewReviewText" or "DiffviewReviewMuted")
+    end
+  end
   for _, side in ipairs({ { "base", meta.base }, { "changes", meta.changes } }) do
     if side[2] and side[2] ~= "" then
       for i, row in ipairs(M.wrap_parts(side[2], inner - 8)) do
@@ -313,16 +332,18 @@ function M.header(panel, width)
   lines[#lines + 1] = filter_line(filter_items, "Show")
   lines[#lines + 1] = filter_line({ { name = "reviewed", label = "reviewed" } })
 
-  if done then
-    local text
-    if (meta.sent or 0) > 0 then
-      text = ("✓ %d/%d · %s sent"):format(p.total, p.total, plural(meta.sent, "comment"))
-    else
-      text = "✓ All " .. plural(p.total, "file") .. " reviewed"
-      if open > 0 then
-        text = text .. " · " .. plural(open, "comment") .. (meta.recipient and (" for " .. meta.recipient) or "")
-      end
+  local sendable = M.sendable(panel)
+  local text
+  if (meta.sent or 0) > 0 and (not meta.card or sendable == 0) and (done or meta.card) then
+    text = "✓ " .. (done and ("%d/%d · "):format(p.total, p.total) or "") .. plural(meta.sent, "comment") .. " sent"
+      .. (meta.card and (" to " .. meta.card) or "")
+  elseif done then
+    text = "✓ All " .. plural(p.total, "file") .. " reviewed"
+    if sendable > 0 then
+      text = text .. " · " .. plural(sendable, "comment") .. (meta.recipient and (" for " .. meta.recipient) or "")
     end
+  end
+  if text then
     for _, row in ipairs(M.wrap(text, inner - 2)) do
       local l = M.line():add(" ")
       local first = #l.text
@@ -399,7 +420,8 @@ function M.footer(panel, width, actions)
         end
         local resolved = c.status ~= "open"
         local where = ("%s:%d"):format(vim.fn.fnamemodify(c.file, ":t"), c.line_start or 0)
-        local meta = resolved and (c.type .. " · resolved · " .. where) or (c.type .. " · " .. where)
+        local state = (c.sent or "") ~= "" and " · sent · " or " · resolved · "
+        local meta = c.type .. (resolved and state or " · ") .. where
         lines[#lines + 1] = M.line()
           :add(" ")
           :add(resolved and "✓" or (type_icons[c.type] or "●"), resolved and "DiffviewReviewResolved" or (type_hls[c.type] or "DiffviewReviewMuted"), jump)
@@ -424,15 +446,24 @@ function M.footer(panel, width, actions)
     lines[#lines + 1] = l
   end
 
-  local buttons = M.line():add(" ")
-  if actions.send then
-    local open = M.open_comments(panel)
-    local label = open > 0 and ("Send " .. plural(open, "comment")) or "Send review"
-    local hl = M.is_done(p) and "DiffviewReviewButtonPrimary" or "DiffviewReviewButton"
-    buttons:add(" " .. label .. " ⌘↩ ", hl, actions.send)
+  local open, sendable = M.open_comments(panel), M.sendable(panel)
+  if sendable > open then
+    local others = ("%d in other reviews of %s"):format(sendable - open, panel.host.meta.card)
+    lines[#lines + 1] = M.line()
+      :add(" ")
+      :add(M.truncate((open > 0 and (open .. " here · ") or "") .. others, width - 2), "DiffviewReviewMuted")
   end
-  buttons:right({ { "Copy", "DiffviewReviewText", actions.copy }, { " " }, { " ,re ", "DiffviewReviewKey", actions.copy } }, width - 1)
-  lines[#lines + 1] = buttons
+  local buttons = M.line():add(" ")
+  if actions.send and sendable > 0 then
+    local hl = M.is_done(p) and "DiffviewReviewButtonPrimary" or "DiffviewReviewButton"
+    buttons:add(" Send " .. plural(sendable, "comment") .. " ⌘↩ ", hl, actions.send)
+  end
+  if open > 0 then
+    buttons:right({ { "Copy", "DiffviewReviewText", actions.copy }, { " " }, { " ,re ", "DiffviewReviewKey", actions.copy } }, width - 1)
+  end
+  if #buttons.clicks > 0 then
+    lines[#lines + 1] = buttons
+  end
   lines[#lines + 1] = border(width)
 
   local legend = {

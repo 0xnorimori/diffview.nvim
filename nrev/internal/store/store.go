@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 var ErrNotFound = errors.New("comment not found")
 
@@ -41,6 +41,8 @@ type Comment struct {
 	Text       string  `json:"text"`
 	Status     string  `json:"status"`
 	Resolution *string `json:"resolution"`
+	Scope      string  `json:"scope,omitempty"`
+	Sent       string  `json:"sent,omitempty"`
 	Replies    []Reply `json:"replies,omitempty"`
 	CreatedAt  string  `json:"created_at"`
 	UpdatedAt  string  `json:"updated_at"`
@@ -62,11 +64,18 @@ type AddParams struct {
 	LineText  string
 	Type      string
 	Text      string
+	Scope     string
 }
 
 type ListFilter struct {
 	Status string
 	File   string
+	Scope  *string
+}
+
+type SentItem struct {
+	ID        int64
+	UpdatedAt string
 }
 
 func Open(path string) (*Store, error) {
@@ -100,7 +109,7 @@ func (s *Store) SetNow(now func() time.Time) { s.now = now }
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) ts() string { return s.now().UTC().Format(time.RFC3339) }
+func (s *Store) ts() string { return s.now().UTC().Format(time.RFC3339Nano) }
 
 func (s *Store) migrate() error {
 	var v int
@@ -164,7 +173,8 @@ PRAGMA user_version = 2;
 			return err
 		}
 	}
-	if _, err := conn.ExecContext(ctx, `
+	if v < 3 {
+		if _, err := conn.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS replies (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   comment_id  INTEGER NOT NULL,
@@ -174,6 +184,14 @@ CREATE TABLE IF NOT EXISTS replies (
 );
 CREATE INDEX IF NOT EXISTS replies_comment ON replies (comment_id, id);
 PRAGMA user_version = 3;
+`); err != nil {
+			return err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `
+ALTER TABLE comments ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+ALTER TABLE comments ADD COLUMN sent TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 4;
 `); err != nil {
 		return err
 	}
@@ -196,9 +214,9 @@ func (s *Store) Add(p AddParams) (int64, error) {
 	}
 	ts := s.ts()
 	res, err := s.db.Exec(
-		`INSERT INTO comments (file, side, line_start, line_end, rev, line_text, type, text, status, resolution, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)`,
-		p.File, p.Side, p.LineStart, p.LineEnd, p.Rev, p.LineText, p.Type, p.Text, ts, ts,
+		`INSERT INTO comments (file, side, line_start, line_end, rev, line_text, type, text, scope, status, resolution, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)`,
+		p.File, p.Side, p.LineStart, p.LineEnd, p.Rev, p.LineText, p.Type, p.Text, p.Scope, ts, ts,
 	)
 	if err != nil {
 		return 0, err
@@ -207,7 +225,7 @@ func (s *Store) Add(p AddParams) (int64, error) {
 }
 
 func (s *Store) List(f ListFilter) ([]Comment, error) {
-	q := "SELECT id, file, side, line_start, line_end, rev, line_text, type, text, status, resolution, created_at, updated_at FROM comments WHERE 1=1"
+	q := "SELECT id, file, side, line_start, line_end, rev, line_text, type, text, status, resolution, scope, sent, created_at, updated_at FROM comments WHERE 1=1"
 	var args []any
 	if f.Status != "" && f.Status != "all" {
 		q += " AND status = ?"
@@ -216,6 +234,10 @@ func (s *Store) List(f ListFilter) ([]Comment, error) {
 	if f.File != "" {
 		q += " AND file = ?"
 		args = append(args, f.File)
+	}
+	if f.Scope != nil {
+		q += " AND scope = ?"
+		args = append(args, *f.Scope)
 	}
 	q += " ORDER BY file, line_start, id"
 	rows, err := s.db.Query(q, args...)
@@ -226,7 +248,7 @@ func (s *Store) List(f ListFilter) ([]Comment, error) {
 	var out []Comment
 	for rows.Next() {
 		var c Comment
-		if err := rows.Scan(&c.ID, &c.File, &c.Side, &c.LineStart, &c.LineEnd, &c.Rev, &c.LineText, &c.Type, &c.Text, &c.Status, &c.Resolution, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.File, &c.Side, &c.LineStart, &c.LineEnd, &c.Rev, &c.LineText, &c.Type, &c.Text, &c.Status, &c.Resolution, &c.Scope, &c.Sent, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -290,7 +312,7 @@ func (s *Store) Reply(id int64, author, text string) (int64, error) {
 				return 0, err
 			}
 		}
-		if _, err := tx.Exec("UPDATE comments SET status = 'open', resolution = NULL, updated_at = ? WHERE id = ?", ts, id); err != nil {
+		if _, err := tx.Exec("UPDATE comments SET status = 'open', resolution = NULL, sent = '', updated_at = ? WHERE id = ?", ts, id); err != nil {
 			return 0, err
 		}
 	} else if _, err := tx.Exec("UPDATE comments SET updated_at = ? WHERE id = ?", ts, id); err != nil {
@@ -316,7 +338,38 @@ func (s *Store) Resolve(id int64, note string) error {
 }
 
 func (s *Store) Reopen(id int64) error {
-	return s.updateStatus(id, "open", nil)
+	res, err := s.db.Exec("UPDATE comments SET status = 'open', resolution = NULL, sent = '', updated_at = ? WHERE id = ?", s.ts(), id)
+	if err != nil {
+		return err
+	}
+	return oneRow(res)
+}
+
+func (s *Store) Sent(items []SentItem, to string) ([]int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	ts := s.ts()
+	marked := []int64{}
+	for _, it := range items {
+		res, err := tx.Exec(
+			"UPDATE comments SET status = 'resolved', sent = ?, updated_at = ? WHERE id = ? AND status = 'open' AND updated_at = ?",
+			to, ts, it.ID, it.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			marked = append(marked, it.ID)
+		}
+	}
+	return marked, tx.Commit()
 }
 
 func (s *Store) Delete(id int64) error {

@@ -84,7 +84,8 @@ describe("diffview file panel review", function()
     assert.truthy(header():find("Show ☑ code ☐ tests 2 ☐ generated 1", 1, true))
     assert.truthy(footer():find(" r  reviewed   ]f  next to review", 1, true))
     assert.truthy(footer():find(" ,rc  comment   ]a  next comment", 1, true))
-    assert.truthy(footer():find("Send review ⌘↩", 1, true))
+    assert.falsy(footer():find("Send", 1, true))
+    assert.falsy(footer():find("Copy", 1, true))
     assert.truthy(footer():find("○ to review  ✓ reviewed", 1, true))
     for _, buf in ipairs(p:buffers()) do
       vim.api.nvim_buf_call(buf, function()
@@ -266,6 +267,9 @@ describe("diffview file panel review", function()
     clubmate.set_meta(tab, { subtitle = "Claude", recipient = "Claude" })
     clubmate.set_reviewed("a.go", true, tab)
     clubmate.set_reviewed("new.txt", true, tab)
+    panel().comments = { { status = "open", file = "a.go", line_start = 1, type = "note", text = "x" } }
+    panel():render_chrome()
+    panel():redraw_chrome()
     assert.truthy(header():find("✓ All 2 files reviewed", 1, true))
     local marks = vim.api.nvim_buf_get_extmarks(panel().footer_buf, -1, 0, -1, { details = true })
     assert.truthy(vim.tbl_contains(marks, function(m)
@@ -277,13 +281,16 @@ describe("diffview file panel review", function()
 
   it("sends from the Send button", function()
     open()
+    panel().comments = { { status = "open", file = "a.go", line_start = 1, type = "note", text = "x" } }
+    panel():render_chrome()
+    panel():redraw_chrome()
     local sent = {}
     local rpcnotify = vim.rpcnotify
     vim.rpcnotify = function(_, _, payload)
       table.insert(sent, payload.kind)
     end
     clubmate.subscribe(7)
-    local ok, err = pcall(click, panel().footer_win, panel().footer_buf, "Send review")
+    local ok, err = pcall(click, panel().footer_win, panel().footer_buf, "Send 1 comment")
     vim.rpcnotify = rpcnotify
     assert(ok, err)
     assert.truthy(vim.tbl_contains(sent, "send"))
@@ -321,10 +328,10 @@ describe("diffview file panel review", function()
     local v = view()
     local user_tab = vim.api.nvim_list_tabpages()[1]
     local wins = vim.api.nvim_tabpage_list_wins(user_tab)
-    local classify = require("diffview.review.classify")
-    local apply, resume = classify.apply, nil
-    classify.apply = function(adapter, files, callback)
-      apply(adapter, files, function(...)
+    local review_files = require("diffview.review.files")
+    local load, resume = review_files.load, nil
+    review_files.load = function(of, files, callback)
+      load(of, files, function(...)
         local args = { ... }
         resume = function()
           callback(unpack(args))
@@ -338,8 +345,8 @@ describe("diffview file panel review", function()
     local held = vim.wait(10000, function()
       return resume ~= nil
     end, 20)
-    classify.apply = apply
-    assert(held, "classify was not called")
+    review_files.load = load
+    assert(held, "the files were not classified")
     vim.cmd("tabclose")
     wait_for(function()
       return v.closing:check()
@@ -396,7 +403,6 @@ describe("diffview file panel review", function()
     local foot = table.concat(lines(plain.panel.footer_buf), "\n")
     assert.truthy(table.concat(lines(plain.panel.header_buf), "\n"):find("Review " .. vim.fs.basename(repo), 1, true))
     assert.falsy(foot:find("Send", 1, true))
-    assert.truthy(foot:find("Copy  ,re", 1, true))
     plain:close()
     lib.dispose_view(plain)
   end)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -8,17 +9,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ggfarmco/diffview.nvim/nrev/internal/files"
 	"github.com/ggfarmco/diffview.nvim/nrev/internal/render"
 	"github.com/ggfarmco/diffview.nvim/nrev/internal/store"
 )
 
 var Now = time.Now
 
-const usage = "usage: nrev add|list|reply|resolve|reopen|delete|reviewed|prune"
+const usage = "usage: nrev add|list|files|reply|resolve|reopen|delete|sent|reviewed|prune"
+
+const filesSchema = 1
+
+type filesReply struct {
+	Schema int          `json:"schema"`
+	Files  []files.File `json:"files"`
+}
 
 func Run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -31,6 +41,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		err = runAdd(rest, stdout)
 	case "list":
 		err = runList(rest, stdout)
+	case "files":
+		err = runFiles(rest, stdout)
+	case "sent":
+		err = runSent(rest, stdout)
 	case "reply":
 		err = runReply(rest, stdout)
 	case "resolve":
@@ -111,6 +125,7 @@ func runAdd(args []string, stdout io.Writer) error {
 	lineText := fs.String("line-text", "", "")
 	typ := fs.String("type", "", "")
 	text := fs.String("text", "", "")
+	scope := fs.String("scope", "", "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -128,7 +143,7 @@ func runAdd(args []string, stdout io.Writer) error {
 	defer s.Close()
 	id, err := s.Add(store.AddParams{
 		File: rel, Side: *side, LineStart: *lineStart, LineEnd: *lineEnd,
-		Rev: *rev, LineText: *lineText, Type: *typ, Text: *text,
+		Rev: *rev, LineText: *lineText, Type: *typ, Text: *text, Scope: *scope,
 	})
 	if err != nil {
 		return err
@@ -144,6 +159,11 @@ func runList(args []string, stdout io.Writer) error {
 	file := fs.String("file", "", "")
 	jsonOut := fs.Bool("json", false, "")
 	mdOut := fs.Bool("md", false, "")
+	var scope *string
+	fs.Func("scope", "", func(v string) error {
+		scope = &v
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -169,7 +189,7 @@ func runList(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer s.Close()
-	cs, err := s.List(store.ListFilter{Status: *status, File: rel})
+	cs, err := s.List(store.ListFilter{Status: *status, File: rel, Scope: scope})
 	if err != nil {
 		return err
 	}
@@ -241,6 +261,91 @@ func runReply(args []string, stdout io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(map[string]int64{"id": rid})
+}
+
+func runSent(args []string, stdout io.Writer) error {
+	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
+	if n < 0 {
+		n = len(args)
+	}
+	ids, rest := args[:n], args[n:]
+	fs := flag.NewFlagSet("sent", flag.ContinueOnError)
+	db := fs.String("db", "", "")
+	to := fs.String("to", "", "")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if len(ids) == 0 || *to == "" {
+		return fmt.Errorf("sent requires ID@UPDATED_AT and --to")
+	}
+	items := make([]store.SentItem, 0, len(ids))
+	for _, v := range ids {
+		num, at, ok := strings.Cut(v, "@")
+		id, err := strconv.ParseInt(num, 10, 64)
+		if err != nil || !ok || at == "" {
+			return fmt.Errorf("invalid item %q, want ID@UPDATED_AT", v)
+		}
+		items = append(items, store.SentItem{ID: id, UpdatedAt: at})
+	}
+	s, err := open(*db)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	marked, err := s.Sent(items, *to)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(map[string][]int64{"marked": marked})
+}
+
+func runFiles(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("files", flag.ContinueOnError)
+	db := fs.String("db", "", "")
+	base := fs.String("base", "", "")
+	head := fs.String("head", "", "")
+	scope := fs.String("scope", "", "")
+	jsonOut := fs.Bool("json", false, "")
+	var generated, tests []string
+	fs.Func("generated", "", func(v string) error {
+		generated = append(generated, v)
+		return nil
+	})
+	fs.Func("tests", "", func(v string) error {
+		tests = append(tests, v)
+		return nil
+	})
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if !*jsonOut || *base == "" {
+		return fmt.Errorf("files requires --base and --json")
+	}
+	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return fmt.Errorf("not in a git repository")
+	}
+	path, err := resolveDBPath(*db)
+	if err != nil {
+		return err
+	}
+	list, err := files.Read(context.Background(), files.Options{
+		Repo: strings.TrimSuffix(string(top), "\n"), Base: *base, Head: *head, Generated: generated, Tests: tests,
+	})
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(path); statErr == nil {
+		marks, err := store.ReadMarks(path, *scope)
+		if err != nil {
+			return err
+		}
+		files.Mark(list, marks, *head != "")
+	}
+	if list == nil {
+		list = []files.File{}
+	}
+	return json.NewEncoder(stdout).Encode(filesReply{Schema: filesSchema, Files: list})
 }
 
 func runReviewed(args []string, stdout io.Writer) error {

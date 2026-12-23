@@ -61,20 +61,20 @@ describe("diffview.clubmate v3", function()
   end)
 
   it("keeps the panel of a host-opened review visible", function()
-    eq(4, clubmate.version)
+    eq(5, clubmate.version)
     assert.is_truthy(view().panel:is_open())
   end)
 
   it("lists the open host reviews so a restarted host can adopt them", function()
     clubmate.set_layout("inline", tab)
-    local other = clubmate.open({ cwd = repo, base = "HEAD", excludes = { "*_test.go" }, labels = { left = "L" }, host = { id = "rv_1" } })
+    local other = clubmate.open({ cwd = repo, base = "HEAD", excludes = { "*_test.go" }, labels = { left = "L" }, host = { id = "rv_1" }, scope = "9.1" })
     eq({
       {
-        tab = tab, cwd = vim.uv.fs_realpath(repo), base = "HEAD", excludes = {}, layout = "inline",
+        tab = tab, cwd = vim.uv.fs_realpath(repo), base = "HEAD", excludes = {}, layout = "inline", scope = "",
         labels = { left = "HEAD", right = "Working tree" },
       },
       {
-        tab = other, cwd = vim.uv.fs_realpath(repo), base = "HEAD", excludes = { "*_test.go" }, layout = "split",
+        tab = other, cwd = vim.uv.fs_realpath(repo), base = "HEAD", excludes = { "*_test.go" }, layout = "split", scope = "9.1",
         labels = { left = "L", right = "Working tree" }, host = { id = "rv_1" },
       },
     }, clubmate.reviews())
@@ -99,10 +99,22 @@ describe("diffview.clubmate v3", function()
     assert.truthy(text:find(" changes fix/review-base-changes\n         · working tree\n", 1, true))
   end)
 
-  it("sends a send event when gS is pressed in the panel", function()
+  it("gS sends the comments of all reviews of a card, and says when none is open", function()
     capture(function(sent)
       clubmate.subscribe(7)
       vim.api.nvim_set_current_win(view().panel.winid)
+      local notify, said = vim.notify, nil
+      vim.notify = function(msg)
+        said = msg
+      end
+      vim.cmd("normal gS")
+      vim.notify = notify
+      eq("No open comments to send", said)
+      assert.is_false(was_sent(sent, "send", tab))
+      view().panel.other_comments = 2
+      clubmate.set_meta(tab, { card = "#48", title = "#48.2 against #48.1", about = { "Limits" }, tab = "#48.2" })
+      assert.truthy(panel_text():find(" Review #48.2 against #48.1\n Limits\n", 1, true))
+      assert.truthy(panel_text():find(" 2 in other reviews of #48\n  Send 2 comments ⌘↩", 1, true))
       vim.cmd("normal gS")
       assert.is_true(was_sent(sent, "send", tab))
     end)

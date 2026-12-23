@@ -76,7 +76,9 @@ function Diff1Inline:load_comments()
   if not info or info.side ~= "old" then
     return
   end
-  nrev.list(info, function(comments)
+  nrev.list(info, function(all)
+    local view = self:view()
+    local comments = nrev.in_scope(all, view and view.nrev_scope or "")
     if self.rendered_buf and self.a.file == file and (#comments > 0 or #(self.old_comments or {}) > 0) then
       self.old_comments = comments
       self:render()

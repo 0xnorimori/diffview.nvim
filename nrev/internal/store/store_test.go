@@ -293,7 +293,7 @@ func TestMigrateV2KeepsReviewed(t *testing.T) {
 	if err := s.SetReviewed("a.go", "x", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("DROP TABLE replies; PRAGMA user_version = 2"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE replies; ALTER TABLE comments DROP COLUMN scope; ALTER TABLE comments DROP COLUMN sent; PRAGMA user_version = 2"); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -308,5 +308,37 @@ func TestMigrateV2KeepsReviewed(t *testing.T) {
 	id, _ := s.Add(AddParams{File: "a.go", LineStart: 1, Rev: "WORKING", LineText: "l", Type: "note", Text: "t"})
 	if _, err := s.Reply(id, "agent", "ok"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSentClosesOnlyUnchangedComments(t *testing.T) {
+	s, _ := testStore(t)
+	add := func(scope string) int64 {
+		id, err := s.Add(AddParams{File: "a.go", LineStart: 1, Rev: "WORKING", LineText: "l", Type: "note", Text: "t", Scope: scope})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first, second := add("48.1"), add("")
+	cs, _ := s.List(ListFilter{})
+	items := []SentItem{{ID: first, UpdatedAt: cs[0].UpdatedAt}, {ID: second, UpdatedAt: cs[1].UpdatedAt}}
+	s.SetNow(func() time.Time { return time.Date(2026, 8, 3, 10, 0, 0, 5000, time.UTC) })
+	if _, err := s.Reply(second, "user", "wait"); err != nil {
+		t.Fatal(err)
+	}
+	if marked, err := s.Sent(items, "#48"); err != nil || !reflect.DeepEqual(marked, []int64{first}) {
+		t.Fatalf("sent: %v %v", marked, err)
+	}
+	scope := "48.1"
+	cs, _ = s.List(ListFilter{Scope: &scope})
+	if len(cs) != 1 || cs[0].Status != "resolved" || cs[0].Sent != "#48" {
+		t.Fatalf("after sent: %+v", cs)
+	}
+	if err := s.Reopen(first); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ = s.List(ListFilter{Scope: &scope}); cs[0].Status != "open" || cs[0].Sent != "" {
+		t.Fatalf("after reopen: %+v", cs)
 	}
 }

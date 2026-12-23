@@ -14,7 +14,7 @@ local logger = DiffviewGlobal.logger
 
 local M = {}
 
-M.version = 4
+M.version = 5
 
 local reviews = {}
 local subscribers = {}
@@ -126,8 +126,9 @@ local function nrev_cmd(status)
   return bin and { bin, "list", "--json", "--status", status }
 end
 
-local function count_cmd()
-  return nrev_cmd("open")
+local function count_cmd(view)
+  local cmd = nrev_cmd("open")
+  return cmd and vim.list_extend(cmd, { "--scope", view.nrev_scope })
 end
 
 local function parse_counts(out)
@@ -146,7 +147,7 @@ local function parse_counts(out)
 end
 
 local function load_counts(view)
-  local cmd = count_cmd()
+  local cmd = count_cmd(view)
   if not cmd then
     return {}
   end
@@ -157,7 +158,7 @@ local function load_counts(view)
 end
 
 local function refresh_counts(view, state)
-  local cmd = count_cmd()
+  local cmd = count_cmd(view)
   if not cmd then
     return
   end
@@ -508,6 +509,8 @@ local function open(opts)
     or (view.left.commit and git_out(top, { "merge-base", view.left.commit, "HEAD" }))
   local tip = not opts.head and git_out(top, { "rev-parse", "HEAD" }) or nil
   view.review_labels = labels
+  view.nrev_host = true
+  view.nrev_scope = opts.scope or ""
   local release = hold()
   local ok, err = pcall(function()
     view:open()
@@ -537,6 +540,10 @@ local function open(opts)
   view.panel.host = {
     meta = state.meta,
     send = function()
+      if review.sendable(view.panel) == 0 then
+        vim.notify("No open comments to send")
+        return
+      end
       notify("send", nil, tabpage)
     end,
   }
@@ -591,7 +598,7 @@ local function entries(tab)
   end, view.panel:ordered_file_list())
 end
 
-local comment_fields = { "id", "file", "side", "line_start", "line_end", "type", "text", "status", "line_text", "rev" }
+local comment_fields = { "id", "file", "side", "line_start", "line_end", "type", "text", "status", "line_text", "rev", "scope", "sent" }
 
 local function comments(tab)
   local view = resolve(tab)
@@ -599,6 +606,7 @@ local function comments(tab)
   if not cmd then
     return {}
   end
+  vim.list_extend(cmd, { "--scope", view.nrev_scope })
   local ok, out = pcall(function()
     return vim.system(cmd, { cwd = view.adapter.ctx.toplevel, text = true }):wait(2000)
   end)
@@ -702,6 +710,10 @@ local function set_meta(tab, meta)
   state.meta.changes = meta.changes
   state.meta.recipient = meta.recipient
   state.meta.sent = meta.sent
+  state.meta.card = meta.card ~= "" and meta.card or nil
+  state.meta.title = meta.title ~= "" and meta.title or nil
+  state.meta.about = meta.about
+  state.meta.tab = meta.tab ~= "" and meta.tab or nil
   redraw_panel(view)
 end
 
@@ -792,7 +804,7 @@ end
 local function tab_label(tab)
   local state = reviews[tab]
   if state then
-    return "Review · " .. (state.meta.changes or state.labels.right)
+    return "Review · " .. (state.meta.tab or state.meta.changes or state.labels.right)
   end
   local buf = api.nvim_win_get_buf(api.nvim_tabpage_get_win(tab))
   local name = api.nvim_buf_get_name(buf)
@@ -887,6 +899,7 @@ local function list_reviews()
         excludes = vim.deepcopy(state.excludes),
         layout = state.layout or "split",
         host = vim.deepcopy(state.host),
+        scope = lib.tabpage_to_view(tab).nrev_scope,
       })
     end
   end

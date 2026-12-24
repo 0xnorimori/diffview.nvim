@@ -308,6 +308,7 @@ function Layout:sync_scroll()
 
   -- Cursor will sometimes move +- the value of 'scrolloff'
   api.nvim_win_set_cursor(target.id, cursor)
+  api.nvim_win_set_cursor(main_win.id, cursor)
 end
 
 M.Layout = Layout

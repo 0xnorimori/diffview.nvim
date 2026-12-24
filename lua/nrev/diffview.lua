@@ -6,6 +6,7 @@ local M = {}
 
 local filler_ns = vim.api.nvim_create_namespace("nrev_filler")
 local fillers = {}
+local relist_burst, relist_gap = 200, 1000
 
 local function current_view()
   local ok, lib = pcall(require, "diffview.lib")
@@ -137,9 +138,52 @@ local function rel_path(view, name)
   return name
 end
 
+local function any_listed(view, paths, cb)
+  local cmd = { "git", "check-ignore", "-z", "--stdin" }
+  local ok = pcall(vim.system, cmd, {
+    cwd = view.adapter.ctx.toplevel,
+    stdin = table.concat(paths, "\0") .. "\0",
+    timeout = 5000,
+  }, vim.schedule_wrap(function(out)
+    local _, ignored = (out.stdout or ""):gsub("%z", "")
+    cb(out.code > 1 or ignored < #paths)
+  end))
+  if not ok then
+    cb(true)
+  end
+end
+
+local function relist(view)
+  local paths = vim.tbl_keys(view._nrev_unlisted)
+  view._nrev_unlisted = {}
+  if #paths == 0 or not view_is_open(view) or not view:is_cur_tabpage() then
+    view._nrev_relisting = false
+    return
+  end
+  any_listed(view, paths, function(listed)
+    if listed and view_is_open(view) then
+      view:update_files()
+    end
+    vim.defer_fn(function()
+      relist(view)
+    end, relist_gap)
+  end)
+end
+
+local function relist_soon(view, path)
+  view._nrev_unlisted = view._nrev_unlisted or {}
+  view._nrev_unlisted[path] = true
+  if not view._nrev_relisting then
+    view._nrev_relisting = true
+    vim.defer_fn(function()
+      relist(view)
+    end, relist_burst)
+  end
+end
+
 local function worktree_changed(view, name)
   local path = rel_path(view, name)
-  if path == ".git" or path:match("^%.git/") then
+  if ("/" .. path .. "/"):find("/.git/", 1, true) then
     return
   end
   for _, file in view.files:iter() do
@@ -152,6 +196,7 @@ local function worktree_changed(view, name)
       return
     end
   end
+  relist_soon(view, path)
 end
 
 local function watch(view)

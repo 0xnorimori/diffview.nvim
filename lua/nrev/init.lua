@@ -52,25 +52,28 @@ end
 local config = { bin = nil }
 local warned = false
 
-local function default_bin()
-  local src = debug.getinfo(1, "S").source:sub(2)
-  local root = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(src)))
-  return root .. "/bin/nrev"
+local APP_BIN = "/Applications/Clubmate.app/Contents/Resources/tools/nrev"
+local SOURCE = debug.getinfo(1, "S").source:sub(2)
+
+---The nrev binary, looked for at every call: Clubmate names its own only after it connected.
+---The copy built in this plugin is the last one, since it can be older than the plugin.
+---@return string?
+function M.bin()
+  local built = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(SOURCE))) .. "/bin/nrev"
+  for _, b in ipairs({ vim.g.clubmate_nrev or "", config.bin or "", "nrev", APP_BIN, built }) do
+    if b ~= "" and vim.fn.executable(b) == 1 then
+      return b
+    end
+  end
 end
 
 local function bin()
-  local b = config.bin or default_bin()
-  if vim.fn.executable(b) == 1 then
-    return b
-  end
-  if vim.fn.executable("nrev") == 1 then
-    return "nrev"
-  end
-  if not warned then
+  local b = M.bin()
+  if not b and not warned then
     warned = true
-    vim.notify("nrev binary not found — run :Lazy build diffview.nvim", vim.log.levels.WARN)
+    vim.notify("nrev was not found. Install Clubmate, or put nrev in PATH.", vim.log.levels.WARN)
   end
-  return nil
+  return b
 end
 
 local queue = {}

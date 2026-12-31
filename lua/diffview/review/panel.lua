@@ -456,7 +456,7 @@ function M.footer(panel, width, actions)
   local buttons = M.line():add(" ")
   if actions.send and sendable > 0 then
     local hl = M.is_done(p) and "DiffviewReviewButtonPrimary" or "DiffviewReviewButton"
-    buttons:add(" Send " .. plural(sendable, "comment") .. " ⌘↩ ", hl, actions.send)
+    buttons:add(" Send " .. plural(sendable, "comment") .. " ", hl, actions.send)
   end
   if open > 0 then
     buttons:right({ { "Copy", "DiffviewReviewText", actions.copy }, { " " }, { " ,re ", "DiffviewReviewKey", actions.copy } }, width - 1)

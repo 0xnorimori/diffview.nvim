@@ -34,6 +34,15 @@ Plug 'sindrets/diffview.nvim'
 use "sindrets/diffview.nvim" 
 ```
 
+### With Clubmate
+
+An nvim that you start in a [Clubmate](https://github.com/ggfarmco/clubmate) terminal connects to the app: files, lists of places and reviews then open in it.
+`plugin/clubmate.lua` does this when Clubmate has set `CLUBMATE_NVIM`; anywhere else it does nothing.
+The plugin manager must load this plugin at the start or soon after it (lazy.nvim: `lazy = false` or `event = "VeryLazy"`).
+A plugin that loads only by `cmd` or `keys` connects when it loads.
+
+Review comments and marks need the `nrev` program. It is taken from the first place that has it: the connected Clubmate, `require("nrev").setup({ bin = … })`, `PATH`, `/Applications/Clubmate.app`, and last `bin/nrev` in this plugin.
+
 ## Merge Tool
 
 ![merge tool showcase](https://user-images.githubusercontent.com/2786478/188286293-13bbf0ab-3595-425d-ba4a-12f514c17eb6.png)
@@ -329,6 +338,7 @@ require("diffview").setup({
       { "n", "<2-LeftMouse>",  actions.select_entry,                   { desc = "Open the diff for the selected entry" } },
       { "n", "-",              actions.toggle_stage_entry,             { desc = "Stage / unstage the selected entry" } },
       { "n", "s",              actions.toggle_stage_entry,             { desc = "Stage / unstage the selected entry" } },
+      { "n", "r",              actions.toggle_reviewed_entry,          { desc = "Mark the file reviewed / not reviewed" } },
       { "n", "S",              actions.stage_all,                      { desc = "Stage all entries" } },
       { "n", "U",              actions.unstage_all,                    { desc = "Unstage all entries" } },
       { "n", "X",              actions.restore_entry,                  { desc = "Restore entry to the state on the left side" } },

@@ -3,8 +3,8 @@ description: Address open review comments left in nvim (nrev)
 ---
 
 Review comments live in a per-repo SQLite DB owned by the `nrev` CLI
-(shipped inside the diffview.nvim plugin at `bin/nrev`; use plain `nrev`
-if it is on PATH, otherwise `~/develop/norimori/ggfarmco/diffview.nvim/bin/nrev`).
+(use plain `nrev` if it is on PATH, otherwise
+`/Applications/Clubmate.app/Contents/Resources/tools/nrev`).
 
 1. Run `nrev list --json --status open` from the repo root.
 2. If the list is empty, say so and stop.

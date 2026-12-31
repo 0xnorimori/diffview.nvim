@@ -188,6 +188,7 @@ M.defaults = {
       { "n", "<2-LeftMouse>",  actions.select_entry,                   { desc = "Open the diff for the selected entry" } },
       { "n", "-",              actions.toggle_stage_entry,             { desc = "Stage / unstage the selected entry" } },
       { "n", "s",              actions.toggle_stage_entry,             { desc = "Stage / unstage the selected entry" } },
+      { "n", "r",              actions.toggle_reviewed_entry,          { desc = "Mark the file reviewed / not reviewed" } },
       { "n", "S",              actions.stage_all,                      { desc = "Stage all entries" } },
       { "n", "U",              actions.unstage_all,                    { desc = "Unstage all entries" } },
       { "n", "X",              actions.restore_entry,                  { desc = "Restore entry to the state on the left side" } },

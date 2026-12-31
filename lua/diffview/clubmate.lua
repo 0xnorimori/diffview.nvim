@@ -25,9 +25,6 @@ local quiet = { depth = 0, sinks = {} }
 
 local QUIET_TIMEOUT = 10000
 
-local source = debug.getinfo(1, "S").source:sub(2)
-local local_nrev = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(source))) .. "/bin/nrev"
-
 local function hush()
   if quiet.depth == 0 then
     quiet.original = vim.notify
@@ -120,9 +117,7 @@ end
 
 
 local function nrev_cmd(status)
-  local bin = vim.fn.executable(local_nrev) == 1 and local_nrev
-    or vim.fn.executable("nrev") == 1 and "nrev"
-    or nil
+  local bin = require("nrev").bin()
   return bin and { bin, "list", "--json", "--status", status }
 end
 

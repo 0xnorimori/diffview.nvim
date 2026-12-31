@@ -1923,7 +1923,7 @@ and `]f`. Hidden reviewed files leave their folders and a
 `N reviewed files hidden · show` line.
 
 Footer: `Comments · K open` (open ones first, then resolved ones faint, at
-most three; `<CR>` or a click jumps to one), the keys, `Send K comments ⌘↩`
+most three; `<CR>` or a click jumps to one), the keys, `Send K comments`
 when a host is attached (primary once every file is reviewed; `gS`),
 `Copy ,re` and a legend.
 

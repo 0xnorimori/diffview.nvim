@@ -114,7 +114,7 @@ describe("diffview.clubmate v3", function()
       view().panel.other_comments = 2
       clubmate.set_meta(tab, { card = "#48", title = "#48.2 against #48.1", about = { "Limits" }, tab = "#48.2" })
       assert.truthy(panel_text():find(" Review #48.2 against #48.1\n Limits\n", 1, true))
-      assert.truthy(panel_text():find(" 2 in other reviews of #48\n  Send 2 comments ⌘↩", 1, true))
+      assert.truthy(panel_text():find(" 2 in other reviews of #48\n  Send 2 comments", 1, true))
       vim.cmd("normal gS")
       assert.is_true(was_sent(sent, "send", tab))
     end)

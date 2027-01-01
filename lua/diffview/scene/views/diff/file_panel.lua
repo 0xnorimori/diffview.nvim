@@ -1031,21 +1031,75 @@ function FilePanel:filters()
   return ret
 end
 
-function FilePanel:rebuild()
-  local cursor_pos = self:save_cursor_position()
-  self:update_components()
-  self:render()
-  self:redraw()
+---@param comp RenderComponent
+---@return FileEntry|string|nil key the file itself, or its section and path for a folder, which a rebuild makes anew
+local function row_key(comp)
+  if comp.lend <= comp.lstart then
+    return
+  elseif comp.name == "file" then
+    return comp.context
+  elseif comp.name == "dir_name" then
+    local dir = comp.parent.context
+    return dir.kind .. "\0" .. dir.path
+  end
+end
+
+---Redraw the list with the cursor left on its file or folder. When that row is gone, the cursor
+---goes to the next file that is still listed, else it keeps its line.
+---@param redraw function
+function FilePanel:keep_cursor(redraw)
+  local pos = self:save_cursor_position()
+  local wanted = {}
+  if pos and self.components then
+    self.components.comp:deep_some(function(comp)
+      local key = row_key(comp)
+      if key and comp.lend >= pos[1] and (#wanted == 0 or comp.name == "file") then
+        wanted[#wanted + 1] = key
+      end
+    end)
+    if not self:get_item_at_cursor() then
+      wanted = {}
+    end
+  end
+
+  redraw()
+
+  if not (pos and self.components) then
+    return
+  end
+  local rows = {}
+  self.components.comp:deep_some(function(comp)
+    local key = row_key(comp)
+    if key then
+      rows[key] = comp.lstart + 1
+    end
+  end)
+  for _, key in ipairs(wanted) do
+    if rows[key] then
+      self:restore_cursor_position({ rows[key], pos[2] })
+      return
+    end
+  end
   self:reconstrain_cursor()
-  self:restore_cursor_position(cursor_pos)
+  self:restore_cursor_position(pos)
+end
+
+function FilePanel:rebuild()
+  self:keep_cursor(function()
+    self:update_components()
+    self:render()
+    self:redraw()
+  end)
 end
 
 function FilePanel:refresh_review()
   if self.hidden.reviewed then
     self:rebuild()
   else
-    self:render()
-    self:redraw()
+    self:keep_cursor(function()
+      self:render()
+      self:redraw()
+    end)
   end
 end
 

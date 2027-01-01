@@ -1875,7 +1875,7 @@ recursive on macOS and Windows; on Linux libuv watches the top folder only
 and the view refreshes on focus, write and index changes as before.
 
 An open nrev comment is a band of virtual lines under its line, from the
-line's indent (at most 16 cells) to the pane edge: a `▌` rule, the type in
+line's indent (at most 16 cells, less in a narrow pane) to the pane edge: a `▌` rule, the type in
 bold, the wrapped text and `↳` the resolution. `,rx resolve · ,rd delete`
 shows only on the comment under the cursor. A comment whose line changed gets
 `╏` and `⚠ code changed`; a resolved one is one faint line. The other pane of
@@ -1925,7 +1925,7 @@ and `]f`. Hidden reviewed files leave their folders and a
 Footer: `Comments · K open` (open ones first, then resolved ones faint, at
 most three; `<CR>` or a click jumps to one), the keys, `Send K comments`
 when a host is attached (primary once every file is reviewed; `gS`),
-`Copy ,re` and a legend.
+`Copy <leader>re` and a legend.
 
 Checkboxes, Send, Copy, comments, folders and file rows answer a mouse click;
 in the header and footer windows `<CR>` does the same. `zc`, `zt`, `zg` and

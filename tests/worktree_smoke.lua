@@ -1,4 +1,5 @@
 local root = vim.fn.getcwd()
+local nrev_bin = vim.env.NREV or "nrev"
 vim.opt.runtimepath:append(root)
 vim.cmd("runtime! plugin/diffview.lua")
 
@@ -17,7 +18,7 @@ sh({ "git", "-C", tmp, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-
 local tmp2 = vim.fn.tempname()
 sh({ "git", "-C", tmp, "worktree", "add", "-q", "-b", "wt", tmp2 })
 
-require("nrev").setup({ bin = root .. "/bin/nrev" })
+require("nrev").setup({ bin = nrev_bin })
 vim.cmd("cd " .. tmp2)
 vim.fn.writefile({ "line1 changed" }, tmp2 .. "/src/f.txt")
 vim.cmd("DiffviewOpen")
@@ -57,7 +58,7 @@ vim.api.nvim_set_current_win(win)
 require("nrev").add()
 
 local old_written = vim.wait(5000, function()
-  local out = vim.system({ root .. "/bin/nrev", "list", "--json", "--status", "all" }, { cwd = tmp2, text = true }):wait()
+  local out = vim.system({ nrev_bin, "list", "--json", "--status", "all" }, { cwd = tmp2, text = true }):wait()
   local s = out.stdout or ""
   return s:find("worktree old side comment", 1, true) ~= nil and s:find('"side":"old"', 1, true) ~= nil
 end, 100)

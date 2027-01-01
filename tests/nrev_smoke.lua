@@ -1,4 +1,5 @@
 local root = vim.fn.getcwd()
+local nrev_bin = vim.env.NREV or "nrev"
 vim.opt.runtimepath:append(root)
 
 local tmp = vim.fn.tempname()
@@ -8,7 +9,7 @@ local f = tmp .. "/main.go"
 vim.fn.writefile({ "package main", "func main() {}" }, f)
 
 local nrev = require("nrev")
-nrev.setup({ bin = root .. "/bin/nrev" })
+nrev.setup({ bin = nrev_bin })
 
 vim.ui.input = function(_, cb)
   cb("smoke comment")
@@ -27,7 +28,7 @@ assert(rendered, "comment was not rendered")
 local marks = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("nrev"), 0, -1, {})
 assert(#marks == 1, "expected 1 extmark, got " .. #marks)
 
-local out = vim.system({ root .. "/bin/nrev", "list", "--json", "--status", "open" }, { cwd = tmp, text = true }):wait()
+local out = vim.system({ nrev_bin, "list", "--json", "--status", "open" }, { cwd = tmp, text = true }):wait()
 assert(out.stdout and out.stdout:find("smoke comment", 1, true), "db row missing: " .. (out.stdout or ""))
 
 nrev.export()
@@ -61,7 +62,7 @@ vim.api.nvim_feedkeys("Vj", "x", false)
 nrev.add()
 assert(mode_at_input == "n", "expected normal mode at input time, got " .. tostring(mode_at_input))
 local vis_ok = vim.wait(5000, function()
-  local out2 = vim.system({ root .. "/bin/nrev", "list", "--json", "--status", "open" }, { cwd = tmp, text = true }):wait()
+  local out2 = vim.system({ nrev_bin, "list", "--json", "--status", "open" }, { cwd = tmp, text = true }):wait()
   local s2 = out2.stdout or ""
   return s2:find("visual range comment", 1, true) ~= nil
     and s2:find('"line_start":1', 1, true) ~= nil

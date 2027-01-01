@@ -495,15 +495,14 @@ DiffView.update_files = debounce.debounce_trailing(
     end
 
     local fold_state = self.panel:save_fold_state()
-    local cursor_pos = self.panel:save_cursor_position()
-    self.files:update_file_trees()
-    self.panel:update_components()
-    self.panel:restore_fold_state(fold_state)
-    self.panel:render()
-    self.panel:redraw()
+    self.panel:keep_cursor(function()
+      self.files:update_file_trees()
+      self.panel:update_components()
+      self.panel:restore_fold_state(fold_state)
+      self.panel:render()
+      self.panel:redraw()
+    end)
     perf:lap("panel redrawn")
-    self.panel:reconstrain_cursor()
-    self.panel:restore_cursor_position(cursor_pos)
 
     local cur_kept = false
     for _, file in self.files:iter() do

@@ -1,3 +1,5 @@
+local utils = require("diffview.utils")
+
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("nrev")
@@ -5,10 +7,11 @@ local icons = { issue = "●", suggestion = "◆", question = "?", note = "·", 
 local RULE = "▌"
 local RULE_DRIFT = "╏"
 local RULE_RESOLVED = "▏"
-local KEYS = ",rr reply · ,rx resolve · ,rd delete"
 local AUTHORS = { agent = "agent", user = "you" }
 local DEFAULT_WIDTH = 80
 local MAX_INDENT = 16
+local MIN_TEXT = 32
+local MIN_REPLY = 24
 local EXEC_TIMEOUT = 10000
 
 local function resolved_hl(name)
@@ -53,14 +56,11 @@ local config = { bin = nil }
 local warned = false
 
 local APP_BIN = "/Applications/Clubmate.app/Contents/Resources/tools/nrev"
-local SOURCE = debug.getinfo(1, "S").source:sub(2)
 
 ---The nrev binary, looked for at every call: Clubmate names its own only after it connected.
----The copy built in this plugin is the last one, since it can be older than the plugin.
 ---@return string?
 function M.bin()
-  local built = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(SOURCE))) .. "/bin/nrev"
-  for _, b in ipairs({ vim.g.clubmate_nrev or "", config.bin or "", "nrev", APP_BIN, built }) do
+  for _, b in ipairs({ vim.g.clubmate_nrev or "", config.bin or "", "nrev", APP_BIN }) do
     if b ~= "" and vim.fn.executable(b) == 1 then
       return b
     end
@@ -202,6 +202,15 @@ local function pane_width(bufnr)
   return width or DEFAULT_WIDTH
 end
 
+---The start of `text` that fits in `width` columns, at least one character.
+local function head_of(text, width)
+  local n = vim.fn.strchars(text)
+  while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, n)) > width do
+    n = n - 1
+  end
+  return vim.fn.strcharpart(text, 0, n)
+end
+
 local function wrap(text, width)
   local out = {}
   for _, para in ipairs(vim.split(text, "\n", { plain = true })) do
@@ -215,9 +224,12 @@ local function wrap(text, width)
           table.insert(out, line)
         end
         while vim.fn.strdisplaywidth(word) > width do
-          local n = vim.fn.byteidx(word, width)
-          table.insert(out, word:sub(1, n))
-          word = word:sub(n + 1)
+          local part = head_of(word, width)
+          if part == word then
+            break
+          end
+          table.insert(out, part)
+          word = word:sub(#part + 1)
         end
         line = word
       end
@@ -246,9 +258,23 @@ local function chunks_width(chunks)
   return n
 end
 
+---The indent of a comment in a pane of `width` columns: the one of its line of code, less when the
+---text would be too narrow to read.
+---@param want integer
+---@param width integer
+---@return integer
+function M.indent(want, width)
+  return math.max(math.min(want, MAX_INDENT, width - 3 - MIN_TEXT), 0)
+end
+
+local function keys_hint()
+  local key = utils.leader_key
+  return ("%s reply · %s resolve · %s delete"):format(key("rr"), key("rx"), key("rd"))
+end
+
 function M.comment_lines(c, drifted, width, opts)
   opts = opts or {}
-  local indent = math.max(math.min(opts.indent or 0, MAX_INDENT, width - 12), 0)
+  local indent = M.indent(opts.indent or 0, width)
   local pad = { string.rep(" ", indent) }
   if c.status == "resolved" then
     local sent = (c.sent or "") ~= ""
@@ -273,9 +299,10 @@ function M.comment_lines(c, drifted, width, opts)
     table.insert(head, { "  ⚠ code changed", "NrevDrift" })
   end
   if opts.keys then
-    local gap = width - indent - 2 - chunks_width(head) - vim.fn.strdisplaywidth(KEYS) - 1
+    local keys = keys_hint()
+    local gap = width - indent - 2 - chunks_width(head) - vim.fn.strdisplaywidth(keys) - 1
     if gap >= 2 then
-      vim.list_extend(head, { { string.rep(" ", gap), "NrevBand" }, { KEYS, "NrevKeys" } })
+      vim.list_extend(head, { { string.rep(" ", gap), "NrevBand" }, { keys, "NrevKeys" } })
     end
   end
   local virt = { band(head) }
@@ -283,17 +310,23 @@ function M.comment_lines(c, drifted, width, opts)
     table.insert(virt, band({ { line, "NrevBody" } }))
   end
   for _, reply in ipairs(type(c.replies) == "table" and c.replies or {}) do
-    local who = ("↳ %s · "):format(AUTHORS[reply.author] or reply.author)
+    local name = "↳ " .. (AUTHORS[reply.author] or reply.author)
+    local who = name .. " · "
     local paras = vim.split(reply.text or "", "\n", { plain = true })
-    local lines = wrap(paras[1], math.max(inner - vim.fn.strdisplaywidth(who), 1))
+    local beside = inner - vim.fn.strdisplaywidth(who)
     local rest = {}
-    if #lines > 1 then
-      rest = wrap(table.concat(vim.list_slice(lines, 2), " "), math.max(inner - 2, 1))
+    if beside < MIN_REPLY then
+      table.insert(virt, band({ { cut(name, inner), "NrevReplyAuthor" } }))
+    else
+      local lines = wrap(paras[1], beside)
+      if #lines > 1 then
+        rest = wrap(table.concat(vim.list_slice(lines, 2), " "), math.max(inner - 2, 1))
+      end
+      table.insert(virt, band({ { who, "NrevReplyAuthor" }, { lines[1], "NrevBody" } }))
     end
-    for i = 2, #paras do
+    for i = beside < MIN_REPLY and 1 or 2, #paras do
       vim.list_extend(rest, wrap(paras[i], math.max(inner - 2, 1)))
     end
-    table.insert(virt, band({ { who, "NrevReplyAuthor" }, { lines[1], "NrevBody" } }))
     for _, line in ipairs(rest) do
       table.insert(virt, band({ { "  " .. line, "NrevBody" } }))
     end
@@ -408,7 +441,7 @@ local function render(bufnr, all)
     table.insert(placed, {
       row = r.row,
       lines = lines,
-      indent = math.min(r.indent, MAX_INDENT),
+      indent = r.indent,
       resolved = r.comment.status == "resolved",
     })
     table.insert(rows, { row = r.row, row_end = r.row_end, id = r.id, status = r.comment.status, mark = r.mark })

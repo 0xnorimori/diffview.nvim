@@ -29,7 +29,7 @@ function M.async_test(test_func)
   end
 end
 
-M.nrev_bin = vim.fn.getcwd() .. "/bin/nrev"
+M.nrev_bin = vim.env.NREV or "nrev"
 
 function M.git(dir, ...)
   local cmd = { "git", "-C", dir, "-c", "user.email=t@t", "-c", "user.name=t" }

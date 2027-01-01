@@ -41,7 +41,7 @@ An nvim that you start in a [Clubmate](https://github.com/ggfarmco/clubmate) ter
 The plugin manager must load this plugin at the start or soon after it (lazy.nvim: `lazy = false` or `event = "VeryLazy"`).
 A plugin that loads only by `cmd` or `keys` connects when it loads.
 
-Review comments and marks need the `nrev` program. It is taken from the first place that has it: the connected Clubmate, `require("nrev").setup({ bin = … })`, `PATH`, `/Applications/Clubmate.app`, and last `bin/nrev` in this plugin.
+Review comments and marks need the `nrev` program. It is taken from the first place that has it: the connected Clubmate, `require("nrev").setup({ bin = … })`, `PATH`, and last `/Applications/Clubmate.app`.
 
 ## Merge Tool
 

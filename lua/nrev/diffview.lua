@@ -329,7 +329,7 @@ function M.fill(bufnr, placed)
     local width = math.max(vim.api.nvim_win_get_width(other.id) - (info and info.textoff or 0), 1)
     for _, p in ipairs(placed) do
       local row = math.min(math.max(M.map_line(hunks, p.row), 1), count)
-      local indent = math.max(math.min(p.indent or 0, width - 12), 0)
+      local indent = require("nrev").indent(p.indent or 0, width)
       local line = p.resolved and { { "" } }
         or { { string.rep(" ", indent) }, { string.rep(" ", width - indent), "NrevBand" } }
       local virt = {}

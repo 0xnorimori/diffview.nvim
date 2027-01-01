@@ -357,8 +357,7 @@ local function watch(view, state)
       end
     end
     if changed then
-      view.panel:render()
-      view.panel:redraw()
+      view.panel:refresh_review()
     end
     if view.files:len() == 0 then
       mark_ready(view, state, view.tabpage)

@@ -199,16 +199,21 @@ describe("diffview.review.marks", function()
 
   helpers.nrev_it("rehashes only the working files that changed", function()
     local marks = require("diffview.review.marks")
-    view().nrev_files = nil
     local past = os.time() - 10
     for _, name in ipairs({ "a.go", "a_test.go", "b_test.go", "new.txt" }) do
       vim.uv.fs_utime(repo .. "/" .. name, past, past)
     end
-    restored = false
-    marks.refresh(view())
-    wait_for(function()
-      return restored
-    end)
+    local function ids()
+      local got
+      marks.content_ids(view().adapter, { file("a.go"), file("new.txt") }, function(found)
+        got = found
+      end)
+      wait_for(function()
+        return got ~= nil
+      end)
+      return got
+    end
+    ids()
     vim.fn.writefile({ "package a", "func C() {}" }, repo .. "/a.go")
     vim.uv.fs_utime(repo .. "/a.go", past, past)
     local system = vim.system
@@ -219,14 +224,10 @@ describe("diffview.review.marks", function()
       end
       return system(cmd, opts, ...)
     end
-    restored = false
-    marks.refresh(view())
-    wait_for(function()
-      return restored
-    end)
+    local got = ids()
     vim.system = system
     eq({ "a.go" }, hashed)
-    eq(vim.trim(git(repo, "hash-object", "a.go")), file("a.go").content_id)
+    eq(vim.trim(git(repo, "hash-object", "a.go")), got[file("a.go")])
   end)
 
   helpers.nrev_it("unmarking one entry keeps the other entry's mark of the same path", function()

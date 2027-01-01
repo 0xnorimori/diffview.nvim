@@ -1,4 +1,5 @@
 local root = vim.fn.getcwd()
+local nrev_bin = vim.env.NREV or "nrev"
 vim.opt.runtimepath:append(root)
 vim.cmd("runtime! plugin/diffview.lua")
 
@@ -15,7 +16,7 @@ sh({ "git", "-C", tmp, "add", "." })
 sh({ "git", "-C", tmp, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "add f" })
 vim.fn.writefile({ "line1 changed" }, tmp .. "/src/f.txt")
 
-require("nrev").setup({ bin = root .. "/bin/nrev" })
+require("nrev").setup({ bin = nrev_bin })
 vim.cmd("cd " .. tmp)
 vim.cmd("DiffviewOpen")
 
@@ -40,7 +41,7 @@ vim.api.nvim_exec_autocmds("User", { pattern = "DiffviewReviewedToggled" })
 
 local sha = vim.trim(vim.fn.system({ "git", "-C", tmp, "hash-object", "src/f.txt" }))
 local written = vim.wait(5000, function()
-  local out = vim.system({ root .. "/bin/nrev", "reviewed", "list" }, { cwd = tmp, text = true }):wait()
+  local out = vim.system({ nrev_bin, "reviewed", "list" }, { cwd = tmp, text = true }):wait()
   return (out.stdout or ""):find("src/f.txt\t" .. sha, 1, true) ~= nil
 end, 100)
 assert(written, "reviewed row not written to db")
@@ -76,7 +77,7 @@ end
 vim.api.nvim_set_current_win(win)
 require("nrev").add()
 local old_written = vim.wait(5000, function()
-  local out = vim.system({ root .. "/bin/nrev", "list", "--json", "--status", "all" }, { cwd = tmp, text = true }):wait()
+  local out = vim.system({ nrev_bin, "list", "--json", "--status", "all" }, { cwd = tmp, text = true }):wait()
   local s = out.stdout or ""
   return s:find("old side comment", 1, true) ~= nil and s:find('"side":"old"', 1, true) ~= nil
 end, 100)

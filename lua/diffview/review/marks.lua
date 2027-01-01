@@ -321,8 +321,7 @@ function M.counts(view)
     end
     if view.panel then
       show_comments(view.panel, list, others)
-      view.panel:render()
-      view.panel:redraw()
+      view.panel:refresh_review()
     end
   end)
 end

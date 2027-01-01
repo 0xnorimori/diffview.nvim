@@ -91,7 +91,7 @@ describe("nrev comments in a review", function()
     local win = layout().b.id
     local function hint()
       return vim.iter(virt_lines(win, "nrev")[1]):any(function(chunk)
-        return chunk[1]:find(",rx", 1, true) ~= nil
+        return chunk[1]:find("\\rx", 1, true) ~= nil
       end)
     end
     vim.api.nvim_set_current_win(win)

@@ -18,6 +18,19 @@ M.path = lazy.require("diffview.path", function(module)
   return module.PathLib({ separator = "/" })
 end)
 
+---A `<leader>` mapping as the user types it.
+---@param suffix string
+---@return string
+function M.leader_key(suffix)
+  local leader = vim.g.mapleader
+  if type(leader) ~= "string" or leader == "" then
+    leader = "\\"
+  elseif leader == " " then
+    return "Space " .. suffix
+  end
+  return vim.fn.keytrans(leader) .. suffix
+end
+
 ---@return number # Current time (ms)
 function M.now()
   return vim.loop.hrtime() / 1000000
@@ -79,10 +92,15 @@ function M.no_win_event_call(f)
   return ok, err
 end
 
----Update a given window by briefly setting it as the current window.
+---Update a given window by briefly setting it as the current window. A change of window ends a
+---selection, so while lines are selected the window is only redrawn.
 ---@param winid integer
 function M.update_win(winid)
   local cur_winid = api.nvim_get_current_win()
+  if vim.fn.mode():find("[vVsS\22\19]") then
+    pcall(api.nvim__redraw, { win = winid, valid = false })
+    return
+  end
   if cur_winid ~= winid then
     local ok, err = M.no_win_event_call(function()
       api.nvim_set_current_win(winid)

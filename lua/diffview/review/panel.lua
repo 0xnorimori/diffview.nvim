@@ -1,3 +1,5 @@
+local utils = require("diffview.utils")
+
 local api = vim.api
 
 local M = {}
@@ -406,13 +408,14 @@ function M.footer(panel, width, actions)
       :add(panel.comments_collapsed and "›" or "⌄", "DiffviewReviewMuted", toggle)
       :add(" Comments", "DiffviewReviewText", toggle)
       :add(" · " .. open .. " open", "DiffviewReviewMuted", toggle)
-    key(head:right({}, width - 6), ",rl")
+    local list_key = utils.leader_key("rl")
+    key(head:right({}, width - 3 - api.nvim_strwidth(list_key)), list_key)
     lines[#lines + 1] = head
 
     if not panel.comments_collapsed then
       for i, c in ipairs(comments) do
         if i > M.MAX_COMMENTS then
-          lines[#lines + 1] = M.line():add("   + " .. (#comments - M.MAX_COMMENTS) .. " more · ,rl lists all", "DiffviewReviewMuted")
+          lines[#lines + 1] = M.line():add("   + " .. (#comments - M.MAX_COMMENTS) .. " more · " .. utils.leader_key("rl") .. " lists all", "DiffviewReviewMuted")
           break
         end
         local jump = function()
@@ -434,7 +437,7 @@ function M.footer(panel, width, actions)
     lines[#lines + 1] = border(width)
   end
 
-  for _, row in ipairs({ { { "r", "reviewed" }, { "]f", "next to review" } }, { { ",rc", "comment" }, { "]a", "next comment" } } }) do
+  for _, row in ipairs({ { { "r", "reviewed" }, { "]f", "next to review" } }, { { utils.leader_key("rc"), "comment" }, { "]a", "next comment" } } }) do
     local l = M.line():add(" ")
     for i, k in ipairs(row) do
       if i > 1 then
@@ -459,7 +462,7 @@ function M.footer(panel, width, actions)
     buttons:add(" Send " .. plural(sendable, "comment") .. " ", hl, actions.send)
   end
   if open > 0 then
-    buttons:right({ { "Copy", "DiffviewReviewText", actions.copy }, { " " }, { " ,re ", "DiffviewReviewKey", actions.copy } }, width - 1)
+    buttons:right({ { "Copy", "DiffviewReviewText", actions.copy }, { " " }, { " " .. utils.leader_key("re") .. " ", "DiffviewReviewKey", actions.copy } }, width - 1)
   end
   if #buttons.clicks > 0 then
     lines[#lines + 1] = buttons

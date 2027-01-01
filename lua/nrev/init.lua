@@ -211,20 +211,28 @@ local function head_of(text, width)
   return vim.fn.strcharpart(text, 0, n)
 end
 
-local function wrap(text, width)
+---The lines of `text`, at most `width` columns wide. The first one can have a width of its own.
+---@param text string
+---@param width integer
+---@param first? integer
+---@return string[]
+local function wrap(text, width, first)
   local out = {}
+  local function room()
+    return #out == 0 and first or width
+  end
   for _, para in ipairs(vim.split(text, "\n", { plain = true })) do
     local line = ""
     for word in para:gmatch("%S+") do
       local candidate = line == "" and word or (line .. " " .. word)
-      if vim.fn.strdisplaywidth(candidate) <= width then
+      if vim.fn.strdisplaywidth(candidate) <= room() then
         line = candidate
       else
         if line ~= "" then
           table.insert(out, line)
         end
-        while vim.fn.strdisplaywidth(word) > width do
-          local part = head_of(word, width)
+        while vim.fn.strdisplaywidth(word) > room() do
+          local part = head_of(word, room())
           if part == word then
             break
           end
@@ -318,10 +326,8 @@ function M.comment_lines(c, drifted, width, opts)
     if beside < MIN_REPLY then
       table.insert(virt, band({ { cut(name, inner), "NrevReplyAuthor" } }))
     else
-      local lines = wrap(paras[1], beside)
-      if #lines > 1 then
-        rest = wrap(table.concat(vim.list_slice(lines, 2), " "), math.max(inner - 2, 1))
-      end
+      local lines = wrap(paras[1], math.max(inner - 2, 1), beside)
+      rest = vim.list_slice(lines, 2)
       table.insert(virt, band({ { who, "NrevReplyAuthor" }, { lines[1], "NrevBody" } }))
     end
     for i = beside < MIN_REPLY and 1 or 2, #paras do
@@ -446,7 +452,7 @@ local function render(bufnr, all)
     })
     table.insert(rows, { row = r.row, row_end = r.row_end, id = r.id, status = r.comment.status, mark = r.mark })
   end
-  active[bufnr] = { list = list, id = hit and hit.id }
+  active[bufnr] = { list = list, id = hit and hit.id, width = width }
   vim.b[bufnr].nrev_comments = rows
   require("nrev.diffview").fill(bufnr, placed)
 end
@@ -456,6 +462,28 @@ function M.rerender(bufnr)
     render(bufnr, rendered[bufnr])
   end
 end
+
+local drawn = {}
+
+---The first sign makes the sign column, and only the end of the next redraw has it in the width of the text.
+local width_check = {
+  on_win = function(_, _, bufnr)
+    drawn[bufnr] = active[bufnr]
+    return false
+  end,
+  on_end = function()
+    for bufnr, shown in pairs(drawn) do
+      if active[bufnr] == shown and shown.width ~= pane_width(bufnr) then
+        vim.schedule(function()
+          if active[bufnr] == shown then
+            M.rerender(bufnr)
+          end
+        end)
+      end
+    end
+    drawn = {}
+  end,
+}
 
 function M.list(info, cb)
   M.run({ "list", "--json", "--status", "all", "--file", info.file }, info.cwd, function(out)
@@ -754,6 +782,7 @@ function M.setup(opts)
       end
     end,
   })
+  vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("nrev_width"), width_check)
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = group,
     callback = function(ev)

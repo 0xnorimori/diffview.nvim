@@ -165,6 +165,47 @@ describe("nrev comments in a review", function()
     eq(height(l.a.id), height(l.b.id))
   end)
 
+  helpers.nrev_it("a path longer than the pane stays whole in a text, a reply and a resolution", function()
+    local path = "client/ClubmateKit/Sources/ClubmateKit/очень/Длинный" .. ("/SectionScreensAndMore"):rep(8) .. ".swift:120"
+    local words = "see " .. path .. " and then read the rest of it once more"
+    local dir = repo
+    nrev(dir, "delete", tostring(id))
+    local own = vim.json.decode(nrev(dir, "add", "--file", "a.go", "--line-start", "1", "--line-end", "1",
+      "--side", "new", "--rev", "WORKING", "--type", "issue", "--text", words)).id
+    nrev(dir, "reply", tostring(own), "--text", words)
+    nrev(dir, "resolve", tostring(own), "--note", path)
+    local function comment()
+      return vim.json.decode(nrev(dir, "list", "--json", "--status", "all", "--file", "a.go"))[1]
+    end
+    eq(1, #require("nrev").comment_lines(comment(), false, 80))
+    nrev(dir, "reply", tostring(own), "--author", "user", "--text", "look again")
+    local c = comment()
+    eq("open", c.status)
+    local function longer(text, n)
+      return (text:gsub(vim.pesc(path), path .. ("x"):rep(n)))
+    end
+    for _, columns in ipairs({ 40, 54, 55, 80 }) do
+      for n = 0, columns do
+        local shown = vim.deepcopy(c)
+        shown.text = longer(c.text, n)
+        for _, reply in ipairs(shown.replies) do
+          reply.text = longer(reply.text, n)
+        end
+        local rows = {}
+        for _, line in ipairs(require("nrev").comment_lines(shown, false, columns)) do
+          eq(columns, width(line))
+          table.insert(rows, vim.trim(vim.iter(line):skip(2):map(function(chunk)
+            return chunk[1]
+          end):join("")))
+        end
+        local _, whole = table.concat(rows):gsub(vim.pesc(longer(path, n)), "")
+        eq(3, whole)
+        local _, words_kept = table.concat(rows, " "):gsub("and then read the rest of it once more", "")
+        eq(2, words_kept)
+      end
+    end
+  end)
+
   helpers.nrev_it("comments still render in the inline layout", function()
     clubmate.set_layout("inline", tab)
     local view = require("diffview.lib").tabpage_to_view(tab)

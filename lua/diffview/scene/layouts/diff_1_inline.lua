@@ -15,6 +15,24 @@ local await = async.await
 local M = {}
 
 local ns = api.nvim_create_namespace("diffview_inline")
+local watched = {} ---@type table<integer, Diff1Inline>
+
+local function textoff(winid)
+  local info = vim.fn.getwininfo(winid)[1]
+  return info and info.textoff or 0
+end
+
+-- The first sign makes the sign column, and only the end of the next redraw has it in the width of the text.
+api.nvim_set_decoration_provider(api.nvim_create_namespace("diffview_inline_width"), {
+  on_end = function()
+    for winid, layout in pairs(watched) do
+      if api.nvim_win_is_valid(winid) and layout.gutter ~= textoff(winid) then
+        layout.gutter = textoff(winid)
+        layout.rerender()
+      end
+    end
+  end,
+})
 
 ---@class Diff1Inline : Diff1
 ---@field a { file: vcs.File }
@@ -177,8 +195,7 @@ Diff1Inline.render = async.void(function(self)
   local cur = api.nvim_win_call(win.id, vim.fn.winsaveview)
   self:clear()
   self.rendered_buf = buf
-  local info = vim.fn.getwininfo(win.id)[1]
-  local gutter = info and info.textoff or 0
+  local gutter = textoff(win.id)
   local width = api.nvim_win_get_width(win.id) - gutter
   local hunks = vim.diff(join(old), join(new), { result_type = "indices" }) or {}
   local notes = comment_notes(self.old_comments, old, width, vim.bo[buf].tabstop)
@@ -223,12 +240,15 @@ Diff1Inline.render = async.void(function(self)
   end
   self.topline = cur.topline
   self.width = api.nvim_win_get_width(win.id)
+  self.gutter = gutter
   self:watch(buf, win.id)
 end)
 
 function Diff1Inline:watch(buf, winid)
   local token = {}
   self.listener = token
+  self.watched_win = winid
+  watched[winid] = self
   self.rerender = debounce.debounce_trailing(150, false, vim.schedule_wrap(function()
     if self.listener == token then
       self:render()
@@ -299,6 +319,9 @@ function Diff1Inline:clear()
   local buf = self.rendered_buf
   self.rendered_buf = nil
   self.listener = nil
+  if watched[self.watched_win] == self then
+    watched[self.watched_win] = nil
+  end
   if self.rerender then
     self.rerender.close()
     self.rerender = nil
